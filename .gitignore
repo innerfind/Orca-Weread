@@ -1,2 +1,8 @@
 .orca/
 node_modules/
+browser-profile/
+.env
+.env.*
+*.log
+*.pid
+DevToolsActivePort
