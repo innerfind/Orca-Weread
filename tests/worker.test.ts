@@ -124,3 +124,17 @@ test('隐藏前发起的异步截图不可在恢复后显示', async () => {
   await session['capture']()
   assert.equal(frames.length, 0)
 })
+
+test('首次导航后 Edge 切换渲染进程时允许短暂重试', async () => {
+  let starts = 0
+  const { session } = fixture(async method => {
+    if (method === 'Page.startScreencast' && ++starts === 1) {
+      throw new Error('Page.startScreencast: Not attached to an active page')
+    }
+    return {}
+  })
+  Object.assign(session, { scheduleCapture() {} })
+  await session['startCast']()
+  assert.equal(starts, 2)
+  assert.equal(session['dirty'], true)
+})

@@ -515,10 +515,16 @@ export class ReaderSession {
     const revision = this.castRevision
     await this.send('Page.stopScreencast').catch(() => {})
     if (revision !== this.castRevision) return
-    try {
-      await this.send('Page.startScreencast', { format: 'jpeg', quality: 20, maxWidth: 96, maxHeight: 96, everyNthFrame: 1 })
-    } catch (error) {
-      if (!/already active/i.test(errorText(error))) throw error
+    // Page.navigate 已返回时，新渲染进程仍可能在接管标签页。只重试这个短暂状态。
+    for (let attempt = 0; revision === this.castRevision; attempt++) {
+      try {
+        await this.send('Page.startScreencast', { format: 'jpeg', quality: 20, maxWidth: 96, maxHeight: 96, everyNthFrame: 1 })
+        break
+      } catch (error) {
+        if (/already active/i.test(errorText(error))) break
+        if (!/not attached to an active page/i.test(errorText(error)) || attempt >= 5) throw error
+        await sleep(80 * 2 ** attempt)
+      }
     }
     if (revision !== this.castRevision) return
     this.captureFailures = 0
