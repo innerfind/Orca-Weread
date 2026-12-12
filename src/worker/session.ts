@@ -69,6 +69,9 @@ export class ReaderSession {
   private sid = ''
   private view: Viewport = { w: 480, h: 800, dpr: 1 }
   private quality = 90
+  private captureScale = 1
+  private captureFailures = 0
+  private castRevision = 0
   private maxFps = 8
   private idleMs = 10 * 60_000
   private pageTheme: 'dark' | 'light' = 'dark'
@@ -93,6 +96,7 @@ export class ReaderSession {
   private idleTimer?: ReturnType<typeof setInterval>
   private popups = new Map<string, ReturnType<typeof setTimeout>>()
   private inputChain: Promise<void> = Promise.resolve()
+  private inputRevision = 0
   private lastSavedUrl = ''
   private statusBarText = ''
 
@@ -105,7 +109,7 @@ export class ReaderSession {
   async open(opts: Viewport & { url?: string }): Promise<ReaderState> {
     this.touch()
     this.view = this.cleanView(opts)
-    const fresh = !this.isRunning()
+    const fresh = !this.isRunning() || this.state.status === 'error'
     try {
       await this.ensureBrowser()
     } catch (error) {
@@ -114,9 +118,12 @@ export class ReaderSession {
       return this.state
     }
     try {
-      await this.applyViewport()
+      // 刚打开时不要在 about:blank 与首次导航之间启动截图，部分 Edge 版本会等待旧页面。
+      await this.applyViewport(false)
       if (opts.url && hostAllowed(opts.url)) await this.navigate(opts.url)
       else if (fresh) await this.navigate(await this.startUrl())
+      if (!this.state.hidden) await this.startCast()
+      if (this.isRunning()) this.setState({ status: 'ready' })
     } catch (error) {
       this.orca.log(`打开页面失败：${errorText(error)}`)
       this.setState({ status: 'error', message: errorText(error) })
@@ -147,10 +154,15 @@ export class ReaderSession {
       return Promise.reject(Object.assign(new Error('后台浏览器没有在运行'), { code: 'unavailable' }))
     }
     if (this.state.hidden) return Promise.reject(Object.assign(new Error('伪装页已开启，请先恢复阅读'), { code: 'not_permitted' }))
+    const revision = this.inputRevision
     const request = this.inputChain.then(async () => {
-      // 排队期间可能刚好开启了伪装页或关闭浏览器，不要在后台继续翻页。
-      if (!this.isRunning() || this.state.hidden) throw Object.assign(new Error('阅读已暂停'), { code: 'cancelled' })
-      for (const event of events) await this.dispatch(event)
+      for (const event of events) {
+        // 即使隐藏后又立即恢复，也不重放上一轮的排队输入。
+        if (revision !== this.inputRevision || !this.isRunning() || this.state.hidden) {
+          throw Object.assign(new Error('阅读已暂停'), { code: 'cancelled' })
+        }
+        await this.dispatch(event)
+      }
     })
     // 队列继续运行，但把本次失败返回面板，避免显示虚假的“已发送”。
     this.inputChain = request.catch((error) => this.orca.log(`输入转发失败：${errorText(error)}`))
@@ -306,7 +318,6 @@ export class ReaderSession {
     }
 
     this.startIdleTimer()
-    this.setState({ status: 'ready', message: undefined })
   }
 
   private async onBrowserGone(message: string): Promise<void> {
@@ -368,7 +379,7 @@ export class ReaderSession {
           // 页面还没设置标题时，浏览器会拿网址当标题，这种不要。
           const placeholder = !title || title === bareUrl || /^(about:blank|https?:\/\/)/i.test(title)
           if (title !== this.state.title && !placeholder) patch.title = title
-          if (isHttp(url) && url !== this.state.url) patch.url = url
+          if (hostAllowed(url) && url !== this.state.url) patch.url = url
           if (Object.keys(patch).length) this.setState(patch)
         } else {
           this.onTargetSeen(info)
@@ -398,6 +409,7 @@ export class ReaderSession {
       await this.stepHistory(-1).catch(() => {})
       return
     }
+    this.resetCaptureQuality()
     this.setState({ url })
     void this.saveLastUrl(url)
   }
@@ -452,7 +464,7 @@ export class ReaderSession {
     const settings = await this.readSettings()
     const qualityChanged = settings.frameQuality !== this.configuredQuality
     this.configuredQuality = settings.frameQuality
-    this.quality = settings.frameQuality
+    if (qualityChanged) this.resetCaptureQuality()
     this.maxFps = settings.maxFps
     this.idleMs = settings.idleStopMinutes * 60_000
     const themeChanged = settings.pageTheme !== this.pageTheme
@@ -473,10 +485,17 @@ export class ReaderSession {
     }
   }
 
-  private async applyViewport(): Promise<void> {
+  private resetCaptureQuality(): void {
+    this.quality = this.configuredQuality
+    this.captureScale = 1
+  }
+
+  private async applyViewport(restart = true): Promise<void> {
+    this.castRevision++
+    this.resetCaptureQuality()
     const { w, h, dpr } = this.view
     await this.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: false })
-    if (!this.state.hidden) await this.startCast()
+    if (restart && !this.state.hidden) await this.startCast()
   }
 
   /**
@@ -493,17 +512,23 @@ export class ReaderSession {
 
   private async doStartCast(): Promise<void> {
     if (!this.isRunning() || this.state.hidden) return
+    const revision = this.castRevision
     await this.send('Page.stopScreencast').catch(() => {})
+    if (revision !== this.castRevision) return
     try {
       await this.send('Page.startScreencast', { format: 'jpeg', quality: 20, maxWidth: 96, maxHeight: 96, everyNthFrame: 1 })
     } catch (error) {
       if (!/already active/i.test(errorText(error))) throw error
     }
+    if (revision !== this.castRevision) return
+    this.captureFailures = 0
     this.dirty = true
     this.scheduleCapture()
   }
 
   private stopCast(): void {
+    this.castRevision++
+    this.inputRevision++
     if (this.frameTimer) clearTimeout(this.frameTimer)
     this.frameTimer = undefined
     this.dirty = false
@@ -513,7 +538,7 @@ export class ReaderSession {
   private onFrame(params: any): void {
     // 先确认，浏览器才会继续送下一帧。
     void this.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
-    if (this.state.hidden) return
+    if (this.state.hidden || this.state.status === 'error') return
     this.dirty = true
     this.scheduleCapture()
   }
@@ -558,20 +583,37 @@ export class ReaderSession {
     this.dirty = false
     this.capturing = true
     const startedAt = Date.now()
+    const revision = this.castRevision
     try {
-      const shot = await this.send('Page.captureScreenshot', { format: 'jpeg', quality: this.quality, fromSurface: true })
+      const scale = this.captureScale
+      const { w, h } = this.view
+      // 只缩小传输图像，保留网页 CSS 尺寸和输入坐标。clip 相对文档，须带上滚动偏移。
+      const options: Record<string, unknown> = { format: 'jpeg', quality: this.quality, fromSurface: true }
+      if (scale < 1) {
+        const { cssVisualViewport } = await this.send('Page.getLayoutMetrics')
+        if (revision !== this.castRevision) return
+        options.clip = { x: cssVisualViewport.pageX, y: cssVisualViewport.pageY, width: w, height: h, scale }
+      }
+      const shot = await this.send('Page.captureScreenshot', options, 4000)
+      if (revision !== this.castRevision) return
       const data = String(shot.data ?? '')
       this.recordStat(Date.now() - startedAt, data.length)
-      if (this.state.hidden || !data) return
+      if (this.state.hidden) return
+      if (!data) throw new Error('浏览器返回了空画面')
       if (data.length > MAX_FRAME_B64) {
         // 单条消息有大小上限：画面太大发不出去时降一档画质，马上重取。
         if (this.quality > 40) {
           this.quality = Math.max(40, this.quality - 10)
           this.orca.log(`画面过大，画质降到 ${this.quality}`)
-          this.dirty = true
+        } else if (scale > 0.0625) {
+          this.captureScale = Math.max(0.0625, scale * Math.min(0.75, Math.sqrt(MAX_FRAME_B64 / data.length) * 0.85))
+        } else {
+          throw new Error('画面过大，请缩小侧栏后重试')
         }
+        this.dirty = true
         return
       }
+      this.captureFailures = 0
       this.lastSent = Date.now()
       this.orca.panels.post('reader.frame', { seq: ++this.seq, data, w: this.view.w, h: this.view.h })
       const size = jpegSize(data)
@@ -580,8 +622,15 @@ export class ReaderSession {
         this.orca.log(`画面 ${size} 像素（面板 ${this.view.w}x${this.view.h} @${this.view.dpr}x，质量 ${this.quality}，${Math.round(data.length / 1024)}KB）`)
       }
     } catch (error) {
-      // 浏览器正忙或刚好在切换页面：下一次“画面变了”时会重取。
+      if (revision !== this.castRevision) return
       this.orca.log(`取画面失败：${errorText(error)}`)
+      if (++this.captureFailures < 3) {
+        this.dirty = true
+        this.lastSent = Date.now()
+      } else {
+        this.stopCast()
+        this.setState({ status: 'error', message: '浏览器未能返回画面，请重试或缩小侧栏。' })
+      }
     } finally {
       this.capturing = false
       if (this.dirty) this.scheduleCapture()
@@ -641,7 +690,10 @@ export class ReaderSession {
 
   private async navigate(url: string): Promise<void> {
     if (!hostAllowed(url)) throw new Error('只能打开微信读书的地址')
-    await this.send('Page.navigate', { url })
+    const result = await this.send('Page.navigate', { url })
+    if (result?.errorText && result.errorText !== 'net::ERR_ABORTED') {
+      throw new Error(`无法连接微信读书，请检查网络后重试（${result.errorText}）`)
+    }
   }
 
   private async stepHistory(delta: number): Promise<void> {
@@ -658,10 +710,10 @@ export class ReaderSession {
 
   // ───────── 状态与设置 ─────────
 
-  private send<T = any>(method: string, params: object = {}): Promise<T> {
+  private send<T = any>(method: string, params: object = {}, timeoutMs?: number): Promise<T> {
     const conn = this.conn
     if (!conn || conn.closed || !this.sid) return Promise.reject(new Error('后台浏览器没有在运行'))
-    return conn.send<T>(method, params, this.sid)
+    return conn.send<T>(method, params, this.sid, timeoutMs)
   }
 
   private async readSettings() {

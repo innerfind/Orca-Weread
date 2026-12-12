@@ -10,9 +10,10 @@ const keys: InputEvent[] = [
 
 function fixture(send?: (method: string, params: unknown) => Promise<unknown>) {
   const logs: string[] = []
+  const frames: unknown[] = []
   const orca = {
     log: (text: string) => logs.push(text),
-    panels: { post() {} },
+    panels: { post(name: string, data: unknown) { if (name === 'reader.frame') frames.push(data) } },
     host: { call: async () => ({ ok: true }) }
   } as unknown as OrcaWorkerApi
   const session = new ReaderSession(orca)
@@ -21,7 +22,7 @@ function fixture(send?: (method: string, params: unknown) => Promise<unknown>) {
     Object.assign(session, { conn: { closed: false, send }, sid: 'test-session' })
     session.state.status = 'ready'
   }
-  return { session, logs }
+  return { session, logs, frames }
 }
 
 test('没有浏览器时输入请求必须失败，不能返回成功', async () => {
@@ -67,4 +68,59 @@ test('输入还在队列中时开启伪装，不再把排队翻页发给浏览�
   await first
   await assert.rejects(queued, /阅读已暂停/)
   assert.equal(count, 1)
+})
+
+test('快速隐藏再恢复时中断剩余的批量输入', async () => {
+  const sent: string[] = []
+  const { session } = fixture(async method => {
+    if (method.startsWith('Input.')) {
+      sent.push(method)
+      await session.setHidden(true)
+      await session.setHidden(false)
+    }
+    return {}
+  })
+  try {
+    await assert.rejects(session.input(keys), /阅读已暂停/)
+    assert.equal(sent.length, 1)
+  } finally {
+    await session.setHidden(true)
+  }
+})
+
+test('大帧在最低画质下按实际滚动位置缩小，保持原输入尺寸', async () => {
+  const { session, frames } = fixture(async (method, params) => {
+    if (method === 'Page.getLayoutMetrics') return { cssVisualViewport: { pageX: 0, pageY: 213 } }
+    const { clip } = params as { clip?: { scale: number; y: number } }
+    if (!clip) return { data: 'x'.repeat(260_000) }
+    assert.equal(clip.y, 213)
+    assert.ok(clip.scale < 1)
+    return { data: 'small' }
+  })
+  Object.assign(session, { quality: 40, dirty: true, scheduleCapture() {} })
+  await session['capture']()
+  assert.equal(frames.length, 0)
+  await session['capture']()
+  assert.deepEqual(frames, [{ seq: 1, data: 'small', w: 480, h: 800 }])
+})
+
+test('持续取帧失败会停止重试并向面板报告，静态页面无需等待下一次更新', async () => {
+  const { session } = fixture(async () => { throw new Error('模拟截图超时') })
+  Object.assign(session, { dirty: true, scheduleCapture() {} })
+  for (let i = 0; i < 3; i++) await session['capture']()
+  assert.equal(session.state.status, 'error')
+  assert.equal(session['dirty'], false)
+})
+
+test('隐藏前发起的异步截图不可在恢复后显示', async () => {
+  const { session, frames } = fixture(async method => {
+    if (method === 'Page.captureScreenshot') {
+      await session.setHidden(true)
+      await session.setHidden(false)
+    }
+    return { data: 'late' }
+  })
+  Object.assign(session, { dirty: true, scheduleCapture() {} })
+  await session['capture']()
+  assert.equal(frames.length, 0)
 })

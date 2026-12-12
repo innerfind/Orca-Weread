@@ -145,7 +145,11 @@ export async function launchBrowser(exe: string, dir: string, log: (message: str
   ]
   const child = spawn(exe, args, { stdio: 'ignore', windowsHide: true, detached: platform() !== 'win32' })
   const pid = child.pid
-  if (!pid) throw new Error('启动浏览器失败')
+  if (!pid) {
+    // spawn 失败时 Node 还会异步发出 error，避免整个 worker 跟着退出。
+    child.once('error', () => {})
+    throw new Error('启动浏览器失败，请检查浏览器路径和执行权限。')
+  }
 
   let exitedFlag = false
   const exited = new Promise<void>((resolve) => {
@@ -174,7 +178,7 @@ export async function launchBrowser(exe: string, dir: string, log: (message: str
     if (existsSync(portFile)) {
       const [port, wsPath] = readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
       if (port && wsPath) {
-        log(`后台浏览器已启动 pid=${pid} port=${port}`)
+        log('后台浏览器已启动')
         return { pid, wsUrl: `ws://127.0.0.1:${port}${wsPath}`, exe, exited, kill }
       }
     }
