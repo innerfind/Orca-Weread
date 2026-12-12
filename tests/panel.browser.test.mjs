@@ -281,7 +281,38 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
       await waitFor(()=>evaluate(`document.querySelector('#screen').style.width==='720px'`), 'test frame painted')
       await click('#screen')
       assert.equal(await evaluate(`document.querySelector('#click-feedback').classList.contains('pulse')`), true)
-      await waitFor(()=>evaluate(`fixture.calls.some(x=>x.name==='reader.input' && x.input.events.some(y=>y.t==='mouse' && y.type==='up'))`), 'pointer input')
+      await waitFor(()=>evaluate(`fixture.calls.some(x=>x.name==='reader.input' && x.input.events.some(y=>y.t==='tap'))`), 'reader tap')
+    })
+
+    await t.test('two shaky taps stay anchored and never emit a text drag or double-click', async () => {
+      await evaluate('fixture.calls=[]')
+      const top = await evaluate("document.querySelector('#screen').getBoundingClientRect().top")
+      for (const count of [1,2]) {
+        const origin = { x:500, y:top + 610, button:'left', clickCount:count }
+        await send('Input.dispatchMouseEvent',{...origin,type:'mousePressed',buttons:1})
+        await send('Input.dispatchMouseEvent',{...origin,x:503,y:origin.y-4,type:'mouseMoved',buttons:1})
+        await send('Input.dispatchMouseEvent',{...origin,x:504,y:origin.y-3,type:'mouseReleased',buttons:0})
+      }
+      const events = await evaluate("fixture.calls.filter(c=>c.name==='reader.input').flatMap(c=>c.input.events)")
+      assert.deepEqual(events, Array(2).fill({t:'tap',x:500,y:610,w:720,h:688}))
+    })
+
+    await t.test('deliberate text selection retains its original start point', async () => {
+      await evaluate('fixture.calls=[]')
+      const origin = { x:320, y:310, button:'left', clickCount:1 }
+      await send('Input.dispatchMouseEvent',{...origin,type:'mousePressed',buttons:1})
+      await send('Input.dispatchMouseEvent',{...origin,x:410,type:'mouseMoved',buttons:1})
+      await send('Input.dispatchMouseEvent',{...origin,x:420,type:'mouseReleased',buttons:0})
+      const events = await evaluate("fixture.calls.filter(c=>c.name==='reader.input').flatMap(c=>c.input.events)")
+      assert.deepEqual(events.map(e=>[e.type,e.x,e.buttons]), [['down',320,1],['move',410,1],['up',420,0]])
+    })
+
+    await t.test('bottom page turn sends no browser pointer input after passing over text', async () => {
+      await evaluate(`fixture.calls=[];const c=document.querySelector('#screen');
+        c.dispatchEvent(new PointerEvent('pointermove',{isPrimary:true,clientX:510,clientY:661}));
+        document.querySelector('#page-next').click()`)
+      const events = await evaluate("fixture.calls.filter(c=>c.name==='reader.input').flatMap(c=>c.input.events)")
+      assert.deepEqual(events.map(e=>[e.t,e.key,e.down]), [['key','ArrowRight',true],['key','ArrowRight',false]])
     })
 
     await t.test('late response cannot replace stopped-state feedback; no uncaught errors', async () => {

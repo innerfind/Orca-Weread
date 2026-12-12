@@ -19,7 +19,7 @@ function fixture(send?: (method: string, params: unknown) => Promise<unknown>) {
   const session = new ReaderSession(orca)
   if (send) {
     // 仅在测试内替换底层连接，不启动真实浏览器，不读取任何用户配置。
-    Object.assign(session, { conn: { closed: false, send }, sid: 'test-session' })
+    Object.assign(session, { conn: { closed: false, send }, sid: 'test-session', scheduleCapture() {} })
     session.state.status = 'ready'
   }
   return { session, logs, frames }
@@ -154,4 +154,57 @@ test('调整面板时等待旧截图完成，只应用最后一次有效尺寸',
   finish()
   await Promise.all(changes)
   assert.deepEqual(widths, [520])
+})
+
+const tap = { t: 'tap', w: 480, h: 800, x: 345, y: 731 } as const
+
+function pagerFixture(hit: number) {
+  const sent: Record<string, unknown>[] = []
+  const { session } = fixture(async (method, params) => {
+    const data = params as Record<string, unknown>
+    if (method === 'DOM.getDocument') return { root: { nodeId: 1 } }
+    if (method === 'DOM.querySelectorAll') return { nodeIds: String(data.selector).includes(':not(') ? [3,4] : [5,6] }
+    if (method === 'DOM.getNodeForLocation') return { nodeId: hit }
+    if (method.startsWith('Input.')) sent.push(data)
+    return {}
+  })
+  session.state.url = 'https://weread.qq.com/web/reader/test'
+  return { session, sent }
+}
+
+test('网页翻页按钮和内部图标只转发完整的方向键，绝不产生鼠标按下', async () => {
+  for (const id of [3, 4, 5, 6]) {
+    const { session, sent } = pagerFixture(id)
+    const key = id < 5 ? 'ArrowLeft' : 'ArrowRight'
+    await session.input([tap])
+    assert.deepEqual(sent.map(e=>[e.type, e.key]), [['rawKeyDown',key],['keyUp',key]])
+  }
+})
+
+test('网页浮层和普通文字保留单击，不用固定坐标拦截用户输入', async () => {
+  const { session, sent } = pagerFixture(42)
+  await session.input([tap])
+  assert.deepEqual(sent.map(e=>[e.type,e.x,e.y,e.clickCount]), [['mousePressed',345,731,1],['mouseReleased',345,731,1]])
+})
+
+test('旧尺寸的点击不落入重排后的正文', async () => {
+  const { session, sent } = pagerFixture(6)
+  await session.input([{ ...tap, h: 840 }])
+  assert.equal(sent.length, 0)
+})
+
+test('8 帧上限包含截图时间，静态画面去重，操作后恢复正常取帧', async () => {
+  const {session, frames} = fixture(async () => ({ data: 'same' }))
+  Object.assign(session, { captureStartedAt: 1000 })
+  assert.equal(session['captureDelay'](1080), 45)
+  for (let i=0; i<4; i++) {
+    session['dirty'] = true
+    await session['capture']()
+  }
+  assert.equal(frames.length, 1)
+  assert.equal(session['captureDelay'](session['captureStartedAt']), 400)
+  await session.input(keys)
+  assert.equal(session['captureDelay'](session['captureStartedAt']), 125)
+  await session.setHidden(true)
+  assert.equal(session['lastFrameData'], '')
 })
