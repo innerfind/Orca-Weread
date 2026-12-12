@@ -16,6 +16,8 @@ export type ReaderState = {
 }
 
 export type InputEvent =
+  /** 阅读器单击。worker 先检查是否点中网页翻页按钮，避免把它发成文字拖选。 */
+  | { t: 'tap'; x: number; y: number; w: number; h: number }
   | { t: 'mouse'; type: 'down' | 'up' | 'move'; x: number; y: number; button: number; buttons: number; clicks: number; mods: number }
   | { t: 'wheel'; x: number; y: number; dx: number; dy: number }
   | { t: 'key'; down: boolean; key: string; code: string; vk: number; mods: number; text?: string }

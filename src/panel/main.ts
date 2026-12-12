@@ -217,6 +217,7 @@ function showNotice(message: string, url = ''): void {
 async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<void> {
   if (pageTurning || bossShown || state.status !== 'ready' || pageSection() !== 'reader') return
   const button = direction === 'prev' ? pagePrev : pageNext
+  const focusedAtStart = document.activeElement
   const key = direction === 'prev' ? 'ArrowLeft' : 'ArrowRight'
   const revision = uiRevision
   pageTurning = true
@@ -225,15 +226,15 @@ async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<v
   renderControls()
   try {
     // 先发完已有的鼠标/键盘事件，再发一组完整按键；不读取或操作远端网页 DOM。
-    await flush()
+    // 经过画布再点击底栏时，尚未发送的悬停对翻页没有意义。
+    const last = queue.at(-1)
+    if (last?.t === 'mouse' && last.type === 'move' && !last.buttons) queue.pop()
+    if (queue.length) await flush()
     if (revision !== uiRevision || bossShown) return
-    await Promise.all([
-      call('reader.input', { events: [
-        { t: 'key', down: true, key, code: key, vk: direction === 'prev' ? 37 : 39, mods: 0 },
-        { t: 'key', down: false, key, code: key, vk: direction === 'prev' ? 37 : 39, mods: 0 }
-      ] }, 10_000),
-      new Promise((resolve) => setTimeout(resolve, 180))
-    ])
+    await call('reader.input', { events: [
+      { t: 'key', down: true, key, code: key, vk: direction === 'prev' ? 37 : 39, mods: 0 },
+      { t: 'key', down: false, key, code: key, vk: direction === 'prev' ? 37 : 39, mods: 0 }
+    ] }, 10_000)
     // 接口回包只能说明输入已发送，不能证明网页已翻页（可能有登录/购买弹窗）。
     if (uiRevision === revision && !bossShown) feedback('sent', '已发送翻页操作', direction === 'prev' ? '上一页 · ←' : '下一页 · →')
   } catch (error) {
@@ -245,15 +246,22 @@ async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<v
     // 鼠标翻页后仍可直接按方向键；键盘激活时保留按钮焦点。
     // 用户已点到别处或开启伪装页时不抢回焦点。
     if (uiRevision === revision && !bossShown && !button.disabled &&
-        (document.activeElement === document.body || document.activeElement === button)) {
+        (document.activeElement === document.body || document.activeElement === button ||
+         (document.activeElement === focusedAtStart && footer.contains(focusedAtStart)))) {
       if (keyboard) button.focus()
       else ime.focus()
     }
   }
 }
 
-pagePrev.addEventListener('click', (e) => void turnPage('prev', e.detail === 0))
-pageNext.addEventListener('click', (e) => void turnPage('next', e.detail === 0))
+let lastPageClick = -Infinity
+for (const button of [pagePrev, pageNext]) {
+  button.addEventListener('click', e => {
+    if (e.detail > 1 && e.timeStamp - lastPageClick < 180) return
+    lastPageClick = e.timeStamp
+    void turnPage(button === pagePrev ? 'prev' : 'next', e.detail === 0)
+  })
+}
 footer.addEventListener('keydown', e => {
   if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -266,6 +274,7 @@ footer.addEventListener('keydown', e => {
 type Frame = { seq: number; data: string; w: number; h: number }
 let pendingFrame: Frame | null = null
 let decoding = false
+let paintedView = { w: 0, h: 0 }
 
 function discardFrame(): void {
   frameRevision++
@@ -277,6 +286,8 @@ function discardFrame(): void {
 }
 
 function decode(base64: string): Promise<ImageBitmap> {
+  const native = (Uint8Array as typeof Uint8Array & { fromBase64?(s: string): Uint8Array<ArrayBuffer> }).fromBase64
+  if (native) return createImageBitmap(new Blob([native(base64)], { type: 'image/jpeg' }))
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
@@ -304,6 +315,7 @@ async function drain(): Promise<void> {
       canvas.style.width = `${snapped ? bitmap.width / dpr : frame.w}px`
       canvas.style.height = `${snapped ? bitmap.height / dpr : frame.h}px`
       ctx.drawImage(bitmap, 0, 0)
+      paintedView = { w: frame.w, h: frame.h }
       bitmap.close()
       hasFrame = true
       window.clearTimeout(frameWaitTimer)
@@ -333,10 +345,14 @@ orca.plugin.on('reader.external', ({ url }: { url: string }) => {
 // ───────── 输入 ─────────
 
 const queue: Input[] = []
+type MouseInput = Extract<Input, { t: 'mouse' }>
+type PendingPress = { id: number; down: MouseInput; drag: boolean; view: typeof paintedView }
+let press: PendingPress | undefined
 let flushTimer: number | undefined
 let lastMove = 0
 
 function discardInput(): void {
+  press = undefined
   queue.length = 0
   window.clearTimeout(flushTimer)
   flushTimer = undefined
@@ -377,25 +393,42 @@ const modsOf = (e: KeyboardEvent | MouseEvent) => (e.altKey ? 1 : 0) | (e.ctrlKe
 
 function pointOf(e: MouseEvent): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect()
-  return { x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top) }
+  return {
+    x: Math.round((e.clientX - rect.left) * paintedView.w / rect.width),
+    y: Math.round((e.clientY - rect.top) * paintedView.h / rect.height)
+  }
 }
 
 let lastDown = { at: 0, x: 0, y: 0, clicks: 0 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || !hasFrame || bossShown || state.status !== 'ready') return
   canvas.setPointerCapture(e.pointerId)
   ime.focus()
   const point = pointOf(e)
   const quick = e.timeStamp - lastDown.at < 450 && Math.abs(point.x - lastDown.x) < 6 && Math.abs(point.y - lastDown.y) < 6
   const clicks = quick ? lastDown.clicks + 1 : 1
   lastDown = { at: e.timeStamp, ...point, clicks }
-  push({ t: 'mouse', type: 'down', ...point, button: e.button, buttons: e.buttons, clicks, mods: modsOf(e) })
+  const down: MouseInput = { t: 'mouse', type: 'down', ...point, button: e.button, buttons: e.buttons, clicks, mods: modsOf(e) }
+  const defer = e.button === 0 && !down.mods && pageSection() === 'reader'
+  if (defer) down.clicks = 1
+  press = { id: e.pointerId, down, drag: !defer, view: paintedView }
+  if (!defer) push(down)
   e.preventDefault()
 })
 
 canvas.addEventListener('pointerup', (e) => {
+  if (!press || press.id !== e.pointerId) return
+  const { down, drag, view } = press
+  press = undefined
   const point = pointOf(e)
-  push({ t: 'mouse', type: 'up', ...point, button: e.button, buttons: e.buttons, clicks: lastDown.clicks || 1, mods: modsOf(e) })
+  if (!drag) {
+    // 单击只发一次，定在按下位置。防止松手时偏移几像素触发网页的选字逻辑。
+    push({ t: 'tap', x: down.x, y: down.y, ...view })
+  } else {
+    push({ t: 'mouse', type: 'up', ...point, button: e.button, buttons: e.buttons, clicks: down.clicks, mods: modsOf(e) })
+  }
+  void flush()
   if (e.button === 0 && !bossShown && state.status === 'ready' && Math.hypot(point.x - lastDown.x, point.y - lastDown.y) < 8) {
     clickFeedback.style.left = `${point.x}px`
     clickFeedback.style.top = `${point.y}px`
@@ -407,11 +440,30 @@ canvas.addEventListener('pointerup', (e) => {
 })
 
 canvas.addEventListener('pointermove', (e) => {
+  if (!e.isPrimary || (e.buttons && press?.id !== e.pointerId)) return
+  const point = pointOf(e)
+  if (press && !press.drag) {
+    if (Math.hypot(point.x - press.down.x, point.y - press.down.y) < 8) return
+    press.drag = true
+    push(press.down)
+  }
   const now = performance.now()
   if (e.buttons === 0 && now - lastMove < 60) return
   lastMove = now
-  push({ t: 'mouse', type: 'move', ...pointOf(e), button: 0, buttons: e.buttons, clicks: 0, mods: modsOf(e) })
+  push({ t: 'mouse', type: 'move', ...point, button: 0, buttons: e.buttons, clicks: 0, mods: modsOf(e) })
 })
+
+function cancelPress(): void {
+  if (!press) return
+  const { drag, down } = press
+  press = undefined
+  if (!drag) return
+  push({ ...down, type: 'up', buttons: 0, clicks: 0 })
+  void flush()
+}
+canvas.addEventListener('lostpointercapture', cancelPress)
+canvas.addEventListener('pointercancel', cancelPress)
+window.addEventListener('blur', cancelPress)
 
 canvas.addEventListener(
   'wheel',

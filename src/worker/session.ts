@@ -91,7 +91,10 @@ export class ReaderSession {
   private statMs = 0
   private statBytes = 0
   private frameTimer?: ReturnType<typeof setTimeout>
-  private lastSent = 0
+  private captureStartedAt = 0
+  private lastFrameData = ''
+  private lastPostedAt = 0
+  private duplicateFrames = 0
   private seq = 0
 
   private lastTouch = Date.now()
@@ -166,6 +169,7 @@ export class ReaderSession {
         }
         await this.dispatch(event)
       }
+      if (events.some(e => e.t !== 'mouse' || e.type !== 'move' || e.buttons)) this.wakeCapture()
     })
     // 队列继续运行，但把本次失败返回面板，避免显示虚假的“已发送”。
     this.inputChain = request.catch((error) => this.orca.log(`输入转发失败：${errorText(error)}`))
@@ -542,6 +546,8 @@ export class ReaderSession {
     }
     if (revision !== this.castRevision) return
     this.captureFailures = 0
+    this.lastFrameData = ''
+    this.duplicateFrames = 0
     this.dirty = true
     this.scheduleCapture()
   }
@@ -551,6 +557,8 @@ export class ReaderSession {
     this.inputRevision++
     if (this.frameTimer) clearTimeout(this.frameTimer)
     this.frameTimer = undefined
+    this.lastFrameData = ''
+    this.duplicateFrames = 0
     this.dirty = false
     if (this.isRunning()) void this.send('Page.stopScreencast').catch(() => {})
   }
@@ -563,9 +571,27 @@ export class ReaderSession {
     this.scheduleCapture()
   }
 
+  // 按两次取帧的开始时间限速，避免每帧在 125ms 间隔之外再多等一次截图耗时。
+  private captureDelay(now: number): number {
+    const interval = 1000 / this.maxFps
+    const backoff = this.duplicateFrames >= 3 ? 400 : 0
+    return Math.max(0, this.captureStartedAt + Math.max(interval, backoff) - now)
+  }
+
+  private wakeCapture(): void {
+    if (this.state.hidden || !this.isRunning() || this.state.status !== 'ready') return
+    if (this.duplicateFrames >= 3) {
+      clearTimeout(this.frameTimer)
+      this.frameTimer = undefined
+    }
+    this.duplicateFrames = 0
+    this.dirty = true
+    this.scheduleCapture()
+  }
+
   private scheduleCapture(): void {
     if (this.viewportChanges || this.frameTimer || this.capturing || !this.dirty) return
-    const wait = Math.max(0, this.lastSent + 1000 / this.maxFps - Date.now())
+    const wait = this.captureDelay(Date.now())
     this.frameTimer = setTimeout(() => {
       this.frameTimer = undefined
       if (this.viewportChanges) return
@@ -604,6 +630,7 @@ export class ReaderSession {
     this.dirty = false
     this.capturing = true
     const startedAt = Date.now()
+    this.captureStartedAt = startedAt
     const revision = this.castRevision
     try {
       const scale = this.captureScale
@@ -635,8 +662,13 @@ export class ReaderSession {
         return
       }
       this.captureFailures = 0
-      this.lastSent = Date.now()
-      this.orca.panels.post('reader.frame', { seq: ++this.seq, data, w: this.view.w, h: this.view.h })
+      // 静态正文上的网页动画有时反复触发相同截图。相同帧无需再传输、解码、重绘。
+      const now = Date.now()
+      this.duplicateFrames = data === this.lastFrameData ? this.duplicateFrames + 1 : 0
+      if (this.duplicateFrames && now - this.lastPostedAt < 1500) return
+      this.orca.panels.post('reader.frame', { seq: ++this.seq, data, w, h })
+      this.lastFrameData = data
+      this.lastPostedAt = now
       const size = jpegSize(data)
       if (size !== this.lastLoggedSize) {
         this.lastLoggedSize = size
@@ -647,7 +679,6 @@ export class ReaderSession {
       this.orca.log(`取画面失败：${errorText(error)}`)
       if (++this.captureFailures < 3) {
         this.dirty = true
-        this.lastSent = Date.now()
       } else {
         this.stopCast()
         this.setState({ status: 'error', message: '浏览器未能返回画面，请重试或缩小侧栏。' })
@@ -660,8 +691,45 @@ export class ReaderSession {
 
   // ───────── 输入 ─────────
 
+  /** 仅检查可见命中节点是否为网页翻页控件或其子节点，不访问正文或注入脚本。 */
+  private async pagerKey(x: number, y: number): Promise<'ArrowLeft' | 'ArrowRight' | undefined> {
+    const { root } = await this.send('DOM.getDocument', { depth: 0 }, 500)
+    const find = (suffix: string) => {
+      const button = '.renderTarget_pager .renderTarget_pager_button' + suffix
+      return this.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: button + ', ' + button + ' *' }, 500)
+    }
+    const [prev, next] = await Promise.all([find(':not(.renderTarget_pager_button_right)'), find('.renderTarget_pager_button_right')])
+    if (!prev.nodeIds.length && !next.nodeIds.length) return
+    // 浮层遮住按钮时，实际点击命中的是浮层，不能在它后面翻页。
+    const { nodeId } = await this.send('DOM.getNodeForLocation', { x, y }, 500)
+    if (next.nodeIds.includes(nodeId)) return 'ArrowRight'
+    if (prev.nodeIds.includes(nodeId)) return 'ArrowLeft'
+  }
+
+  private async tap(event: Extract<InputEvent, { t: 'tap' }>): Promise<void> {
+    const { x, y, w, h } = event
+    const revision = this.inputRevision
+    const url = this.state.url
+    if (w !== this.view.w || h !== this.view.h || this.viewportChanges || !/^https:\/\/weread\.qq\.com\/web\/reader\//.test(url)) return
+    const key = await this.pagerKey(x, y).catch(() => undefined)
+    if (this.state.hidden || this.inputRevision !== revision || url !== this.state.url ||
+        w !== this.view.w || h !== this.view.h || this.viewportChanges) return
+    if (key) {
+      const vk = key === 'ArrowLeft' ? 37 : 39
+      await this.dispatch({ t: 'key', key, code: key, vk, down: true, mods: 0 })
+      if (this.inputRevision === revision) await this.dispatch({ t: 'key', key, code: key, vk, down: false, mods: 0 })
+      return
+    }
+    // 网页结构变化或不支持节点查询时，保留同点按下和释放的单击语义。
+    const mouse = { t: 'mouse', x, y, button: 0, clicks: 1, mods: 0 } as const
+    await this.dispatch({ ...mouse, type: 'down', buttons: 1 })
+    if (this.inputRevision === revision) await this.dispatch({ ...mouse, type: 'up', buttons: 0 })
+  }
+
   private async dispatch(event: InputEvent): Promise<void> {
     switch (event.t) {
+      case 'tap':
+        return this.tap(event)
       case 'mouse': {
         const names = ['left', 'middle', 'right']
         await this.send('Input.dispatchMouseEvent', {
