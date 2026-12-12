@@ -114,6 +114,7 @@ export async function recordDemo({send, evaluate, click, waitFor, output, save, 
   await snap(3, 450, '[data-act=focus]')
   await click('[data-act=focus]')
   await paint(2)
+  await save('focus.png')
   await snap(3, 1400)
   await escape()
   await waitFor(()=>evaluate('!boss.hidden'),'concealed screenshot')

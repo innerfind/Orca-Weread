@@ -1,32 +1,37 @@
-# Orca 微信读书
+# <img src="assets/marketplace/icon.png" width="38" height="38" alt="" align="absmiddle" /> Orca 微信读书
 
 **Agent 在写代码，你在读一本书。** 在 Orca 右侧栏打开微信读书，扫码登录，从自己的书架继续读。按 `Alt+F` 收起工具栏，按 `Esc` 切换到伪装页。
 
-**本地预览版 0.2.0** · Orca 桌面版 ≥ 1.4.290 · Edge / Chrome · [MIT](LICENSE)
+**[v0.2.0](https://github.com/innerfind/Orca-Weread/releases/tag/v0.2.0)** · Orca 桌面版 ≥ 1.4.290 · Edge / Chrome · [MIT](LICENSE)
 
 ![微信读书侧栏操作演示。依次翻页、调低亮度、进入专注模式、按 Esc 伪装并恢复阅读。](assets/readme/reader-demo.gif)
 
-[查看整窗示意图](assets/readme/orca-overview.png) · [静态阅读截图](assets/readme/reading.png) · [安装](#安装) · [快捷键](#快捷键) · [常见问题](#常见问题)
+[整窗示意图](assets/readme/orca-overview.png) · [专注阅读](assets/readme/focus.png) · [商城封面](assets/marketplace/cover.jpg) · [安装](#安装) · [快捷键](#快捷键) · [常见问题](#常见问题)
 
 > 动图使用真实插件面板、模拟的 Orca 通信和原创示例文字。整窗图中的项目与 Agent 输出为虚构场景。所有演示均未使用个人书架、登录二维码或真实书籍正文。
 
-这是社区开发的非官方插件，尚未提交 Orca 插件目录。使用前请了解微信读书的平台规则。访问官方网页版仍可能受平台限制，本项目不保证账号安全或长期兼容性。
+这是社区开发的非官方插件，可在 [Orca 社区目录](https://orca.dev/plugins/innerfind/Orca-Weread) 查看收录状态。使用前请了解微信读书的平台规则。访问官方网页版仍可能受平台限制，本项目不保证账号安全或长期兼容性。
 
 ## 安装
 
 准备好 **Orca 1.4.290 或更高版本**和本机 **Edge 或 Chrome**。目前在 Windows 上验证，macOS 和 Linux 的浏览器探测尚待实测。使用插件无需 npm、API Key 或手动复制 Cookie。
 
-1. 下载并解压项目，找到包含 `orca-plugin.json` 的根目录。
-2. 在 Orca 的 **Settings → Plugins → Development folders** 中添加该目录。
-3. 核对来源和权限，确认信任后启用。打开右侧栏的 **微信读书** 面板。
-4. 首次使用，点工具栏的 **首页**，再点网页内的 **登录**，用微信扫码。登录后点 **书架** 选书。
+在终端运行以下命令，从 GitHub 安装指定版本。已启用开发目录的用户请先停用开发版，避免两个实例同时使用一份浏览器配置。
+
+```sh
+orca plugin install innerfind/Orca-Weread@v0.2.0
+```
+
+1. 核对发布者 `innerfind`、来源仓库和权限，确认信任后执行 Orca 返回的带 `--approve` 的命令。
+2. 在 **Settings → Plugins** 中确认插件已启用，打开右侧栏的 **微信读书** 面板。
+3. 点工具栏的 **首页**，再点网页内的 **登录**，用微信扫码。登录后点 **书架** 选书。
 
 > **权限说明**　`trusted-worker` 会以当前系统用户的权限在本机运行代码、启动浏览器。清单另申请插件自己的存储和设置权限。开发目录会热重载，请只加载可信代码。
 
 <details>
-<summary>也可以使用 Orca CLI 安装</summary>
+<summary>手动加载本地目录（适合开发和调试）</summary>
 
-在项目根目录执行
+下载并解压 [v0.2.0 源码](https://github.com/innerfind/Orca-Weread/archive/refs/tags/v0.2.0.zip)，在 **Settings → Plugins → Development folders** 中添加包含 `orca-plugin.json` 的根目录。也可在该目录执行
 
 ```sh
 orca plugin validate .
@@ -137,6 +142,6 @@ npm run check
 npm run demo
 ```
 
-`npm run check` 执行清单校验、类型检查和回归测试。界面测试使用临时浏览器配置和模拟通信，不访问个人账号。找不到浏览器时面板测试会跳过，可用 `TEST_BROWSER` 指定可执行文件。`npm run demo` 必须能启动浏览器，会重新生成 `assets/readme/` 内的演示素材。
+`npm run check` 执行清单校验、类型检查和回归测试。界面测试使用临时浏览器配置和模拟通信，不访问个人账号。找不到浏览器时面板测试会跳过，可用 `TEST_BROWSER` 指定可执行文件。`npm run demo` 必须能启动浏览器，会重新生成 `assets/readme/` 内的演示素材和 `assets/marketplace/` 中的三张横版截图，保留图标与封面。
 
 [发布检查](docs/release.md) · [早期设计草案](docs/design.md) · [许可文件](LICENSE)

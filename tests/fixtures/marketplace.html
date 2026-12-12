@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>微信读书 · 社区目录截图</title>
+  <style>
+    * { box-sizing: border-box; }
+    body, figure, p, h1 { margin: 0; }
+    body { font: 24px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+    section { display: none; width: 1600px; height: 1000px; align-items: center; justify-content: center; }
+    .workspace #workspace, .focus #focus, .privacy #privacy { display: flex; }
+    #workspace { background: linear-gradient(120deg,#092e35,#1c5959 58%,#80ba9a); }
+    img { display: block; border-radius: 17px; box-shadow: 0 22px 54px -15px #04202466, 0 0 0 1px #e5f3dd33; }
+    #workspace img { width: 1512px; }
+    #focus { background: linear-gradient(135deg,#fff9e9,#cfebdb); color: #0a3c3f; }
+    #privacy { background: linear-gradient(130deg,#062b32,#135253); color: #fff7e5; }
+    article { width: 470px; }
+    h1 { font-size: 62px; line-height: 1.35; letter-spacing: 2px; margin: 28px 0; }
+    p { max-width: 395px; line-height: 1.9; }
+    small { display: block; font-weight: 600; font-size: 22px; letter-spacing: 3px; }
+    small::before { content: ""; display: inline-block; width: 42px; height: 5px; background: #f37742; vertical-align: middle; margin-right: 16px; }
+    kbd { display: inline-block; font: 600 25px "Segoe UI", sans-serif; margin: 45px 12px 0 0; padding: 5px 16px 8px; border: 1px solid; border-radius: 9px; box-shadow: 0 3px; }
+    figure { margin-left: 40px; text-align: center; }
+    figure img { width: 458px; }
+    figcaption { margin-top: 28px; font-size: 23px; letter-spacing: 1px; }
+  </style>
+</head>
+<body class="workspace">
+  <section id="workspace">
+    <img src="/orca-overview.png" alt="Orca 整窗示意，右侧为实际插件面板">
+  </section>
+  <section id="focus">
+    <article>
+      <small>阅读外观</small>
+      <h1>调暗一点，<br>专心读几页。</h1>
+      <p>点太阳图标，调节亮度和灰度。<br>进入专注模式，收起上下工具栏。</p>
+      <kbd>Alt + F</kbd> 切换专注模式
+    </article>
+    <figure><img src="/appearance.png" alt="外观菜单"><figcaption>阅读外观</figcaption></figure>
+    <figure><img src="/focus.png" alt="专注模式"><figcaption>专注模式 · 亮度 70%</figcaption></figure>
+  </section>
+  <section id="privacy">
+    <article>
+      <small>临时隐藏</small>
+      <h1>按一下隐藏，<br>再按就回来。</h1>
+      <p>可切换成模拟代码、日志或空白页。<br>隐藏时暂停传输阅读画面。</p>
+      <kbd>Esc</kbd> 隐藏或恢复阅读
+    </article>
+    <figure><img src="/reading.png" alt="阅读面板"><figcaption>阅读中</figcaption></figure>
+    <figure><img src="/code-mode.png" alt="模拟代码"><figcaption>隐藏后 · 模拟代码</figcaption></figure>
+  </section>
+</body>
+</html>

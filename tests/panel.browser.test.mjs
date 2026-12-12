@@ -80,8 +80,12 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
     ['/', 'src/panel/index.html'], ['/styles.css', 'src/panel/styles.css'],
     ['/main.ts', 'src/panel/main.ts'], ['/boss', 'src/panel/boss.ts'],
     ['/demo', 'tests/fixtures/demo.html'],
-    ['/overview', 'tests/fixtures/orca-overview.html'], ['/reading.png', 'assets/readme/reading.png']
+    ['/overview', 'tests/fixtures/orca-overview.html'],
+    ['/marketplace', 'tests/fixtures/marketplace.html']
   ])
+  for (const name of ['reading', 'orca-overview', 'appearance', 'focus', 'code-mode']) {
+    files.set('/' + name + '.png', 'assets/readme/' + name + '.png')
+  }
   const server = createServer(async (req, res) => {
     try {
       const route = new URL(req.url, 'http://localhost').pathname
@@ -360,9 +364,9 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
         await send('Emulation.setDeviceMetricsOverride', {width:440,height:760,deviceScaleFactor:2,mobile:false})
         await evaluate(`fixture.holdInput=false;fixture.failInput=false;fixture.change({status:'ready',url:'https://weread.qq.com/web/reader/ui-test',hidden:false});document.fonts.ready`)
         await waitFor(() => evaluate(`document.querySelector('#stage').clientWidth===440 && !document.querySelector('#page-next').disabled`), 'documentation layout')
-        const save = async (name, clip) => {
+        const save = async (name, clip, directory = output) => {
           const result=await send('Page.captureScreenshot',{format:'png',fromSurface:true,...(clip?{clip}: {})})
-          await writeFile(path.join(output,name),Buffer.from(result.data,'base64'))
+          await writeFile(path.join(directory,name),Buffer.from(result.data,'base64'))
         }
         const {recordDemo} = await import('./fixtures/demo.mjs')
         await recordDemo({send,evaluate,click,waitFor,output,save,base:`http://127.0.0.1:${server.address().port}`})
@@ -377,7 +381,20 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
         const bounds=await evaluate(`(() => {const r=document.querySelector('#overview-reader').getBoundingClientRect();return {right:r.right,bottom:r.bottom};})()`)
         assert.ok(bounds.right<=1560 && bounds.bottom<=864)
         await save('orca-overview.png')
-        console.log('README screenshots saved in assets/readme (original demo text and staged full-window illustration, no personal data).')
+        const gallery = path.join(root, 'assets', 'marketplace')
+        await mkdir(gallery, {recursive:true})
+        await send('Emulation.setDeviceMetricsOverride', {width:1600,height:1000,deviceScaleFactor:1,mobile:false})
+        await send('Page.navigate', {url:`http://127.0.0.1:${server.address().port}/marketplace`})
+        await waitFor(()=>evaluate("!!document.getElementById('workspace')"), 'gallery layout')
+        await evaluate('Promise.all([...document.images].map(img=>img.decode())).then(()=>document.fonts.ready)')
+        for (const name of ['workspace', 'focus', 'privacy']) {
+          await evaluate(`document.body.className='${name}'`)
+          await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+          assert.ok(await evaluate(`document.getElementById('${name}').getBoundingClientRect().width===1600 &&
+            document.documentElement.scrollWidth===innerWidth && document.documentElement.scrollHeight===innerHeight`))
+          await save(name + '.png', undefined, gallery)
+        }
+        console.log('Saved README and marketplace screenshots with original demo text and a staged workspace.')
       })
     }
   } finally {

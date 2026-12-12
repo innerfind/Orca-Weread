@@ -5,6 +5,28 @@
   "version": "0.2.0",
   "description": "在 Orca 侧栏阅读微信读书，支持专注阅读、亮度调节和一键隐藏。通过本机 Edge 或 Chrome 访问官方网页版。",
   "license": "MIT",
+  "icon": "assets/marketplace/icon.png",
+  "cover": {
+    "path": "assets/marketplace/cover.jpg",
+    "alt": "月下的列车驶过山谷，右侧微信读书面板打开原创短文《雨里的慢车》。"
+  },
+  "screenshots": [
+    {
+      "path": "assets/marketplace/workspace.png",
+      "alt": "Orca 整窗示意，左侧为虚构项目和 Agent 输出，右侧为显示示例文字的实际阅读面板。",
+      "caption": "在 Orca 右侧栏阅读，用底部按钮或方向键翻页。"
+    },
+    {
+      "path": "assets/marketplace/focus.png",
+      "alt": "外观菜单中可调主题、亮度和灰度，旁边是亮度为 70% 且收起上下栏的专注模式。",
+      "caption": "按 Alt+F 切换专注模式。"
+    },
+    {
+      "path": "assets/marketplace/privacy.png",
+      "alt": "同一个面板在阅读与隐藏两种状态下的对照，隐藏后用模拟代码覆盖书页和工具栏。",
+      "caption": "在面板内按 Esc 隐藏或恢复阅读。"
+    }
+  ],
   "engines": { "orca": ">=1.4.290" },
   "execution": "trusted-worker",
   "pluginApi": 1,

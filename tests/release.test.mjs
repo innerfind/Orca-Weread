@@ -11,8 +11,33 @@ test('README 与清单版本、最低 Orca 版本、许可一致', async () => {
   const manifest = JSON.parse(await read('orca-plugin.json'))
   const readme = await read('README.md')
   assert.ok(readme.includes(manifest.version))
+  assert.ok(readme.includes('orca plugin install innerfind/Orca-Weread@v' + manifest.version))
   assert.ok(readme.includes(manifest.engines.orca.replace('>=', '≥ ')))
   assert.ok((await read('LICENSE')).startsWith(manifest.license + ' License'))
+})
+
+test('商城图标、封面和三张功能截图符合发布规格', async () => {
+  const {icon, cover, screenshots} = JSON.parse(await read('orca-plugin.json'))
+  const media = async (path, limitKiB) => {
+    assert.match(path, /^assets\/marketplace\/[a-z-]+\.(png|jpg)$/)
+    const data = await readFile(join(root, path))
+    assert.ok(data.length <= limitKiB * 1024, path)
+    return data
+  }
+  function pngSize(data) {
+    assert.equal(data.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+    return [data.readUInt32BE(16), data.readUInt32BE(20)]
+  }
+  assert.deepEqual(pngSize(await media(icon, 256)), [256, 256])
+  assert.ok(cover.alt.trim())
+  const jpeg = await media(cover.path, 1024)
+  assert.equal(jpeg.readUInt16BE(0), 0xffd8)
+  assert.equal(jpeg.readUInt16BE(jpeg.length - 2), 0xffd9)
+  assert.deepEqual(screenshots.map(s => s.path), ['workspace', 'focus', 'privacy'].map(name => 'assets/marketplace/' + name + '.png'))
+  for (const shot of screenshots) {
+    assert.ok(shot.alt.trim() && shot.caption.trim(), shot.path)
+    assert.deepEqual(pngSize(await media(shot.path, 1536)), [1600, 1000])
+  }
 })
 
 test('README 链接、静态截图、演示 GIF 和页内锚点有效', async () => {
