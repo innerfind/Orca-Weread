@@ -182,7 +182,8 @@ function renderControls(): void {
     else button.removeAttribute('aria-current')
   }
   if (readingStatus.dataset.feedback) return
-  readingLabel.textContent = state.status !== 'ready' ? '尚未开始' : section === 'reader' ? state.title || '阅读中'
+  const title = state.title && state.title !== '微信读书' ? state.title : '阅读中'
+  readingLabel.textContent = state.status !== 'ready' ? '尚未开始' : section === 'reader' ? title
     : section === 'shelf' ? '我的书架' : section === 'home' ? '首页' : '微信读书'
   readingHint.textContent = section === 'reader' ? '← → 翻页 · Esc 伪装' : section === 'home' ? '首次使用请点击网页「登录」' : '选择一本书开始阅读'
   readingLabel.title = readingLabel.textContent

@@ -138,3 +138,20 @@ test('首次导航后 Edge 切换渲染进程时允许短暂重试', async () =>
   assert.equal(starts, 2)
   assert.equal(session['dirty'], true)
 })
+
+test('调整面板时等待旧截图完成，只应用最后一次有效尺寸', async () => {
+  let finish!: () => void
+  const activeCapture = new Promise<void>(resolve => { finish = resolve })
+  const widths: number[] = []
+  const { session } = fixture(async (method, params) => {
+    if (method === 'Emulation.setDeviceMetricsOverride') widths.push((params as {width: number}).width)
+    return {}
+  })
+  Object.assign(session, { activeCapture, scheduleCapture() {} })
+  const changes = [400, 520, 520].map(w => session.resize({ w, h: 720, dpr: 1.5 }))
+  await Promise.resolve()
+  assert.deepEqual(widths, [])
+  finish()
+  await Promise.all(changes)
+  assert.deepEqual(widths, [520])
+})

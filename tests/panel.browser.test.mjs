@@ -111,7 +111,9 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
   function send(method, params = {}, session = sessionId) {
     return new Promise((resolve, reject) => {
       const id = ++nextId
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) }, 10000)
+      // 首次启动临时 Edge 配置时，导航有时会等待浏览器进程初始化。
+      const timeout = method === 'Page.navigate' ? 30000 : 10000
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) }, timeout)
       pending.set(id, { resolve, reject, timer })
       ws.send(JSON.stringify({ id, method, params, ...(session ? {sessionId: session} : {}) }))
     })
@@ -129,13 +131,15 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
     return point
   }
   try {
-    child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:'ignore', windowsHide: true })
+    child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+      '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
+      '--disable-background-networking', 'about:blank'], { stdio:'ignore', windowsHide: true })
     child.on('error', () => {})
     const portFile = path.join(profile, 'DevToolsActivePort')
     await waitFor(async () => {
       // Edge 的启动器可能先退出 0，再由接手的浏览器写入端口文件。
       if (child.exitCode !== null && child.exitCode !== 0) throw new Error(`Browser exited: ${child.exitCode}`)
-      return existsSync(portFile)
+      return existsSync(portFile) && /^\d+\r?\n\/devtools\/browser\/.+/.test(await readFile(portFile, 'utf8'))
     }, 'browser startup', 20000)
     const [port, endpoint] = (await readFile(portFile, 'utf8')).trim().split(/\r?\n/)
     ws = new WebSocket(`ws://127.0.0.1:${port}${endpoint}`)

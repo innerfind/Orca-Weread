@@ -81,6 +81,8 @@ export class ReaderSession {
   /** 自上次取画面以来页面又变了。 */
   private dirty = false
   private capturing = false
+  private activeCapture?: Promise<void>
+  private viewportChanges = 0
   private lastLoggedSize = ''
   private castChain: Promise<void> = Promise.resolve()
   private statSince = 0
@@ -135,8 +137,9 @@ export class ReaderSession {
     this.touch()
     const next = this.cleanView(view)
     const same = next.w === this.view.w && next.h === this.view.h && next.dpr === this.view.dpr
+    if (same) return
     this.view = next
-    if (same || !this.isRunning()) return
+    if (!this.isRunning()) return
     await this.applyViewport()
   }
 
@@ -493,8 +496,19 @@ export class ReaderSession {
   private async applyViewport(restart = true): Promise<void> {
     this.castRevision++
     this.resetCaptureQuality()
-    const { w, h, dpr } = this.view
-    await this.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: false })
+    const view = this.view
+    const connection = this.conn
+    this.viewportChanges++
+    try {
+      // 截图完成时 Chromium 可能恢复旧视口。先等正在处理的那一帧结束，再改尺寸。
+      await this.activeCapture
+      if (connection !== this.conn || view !== this.view) return
+      await this.send('Emulation.setDeviceMetricsOverride', {
+        width: view.w, height: view.h, deviceScaleFactor: view.dpr, mobile: false
+      })
+    } finally {
+      this.viewportChanges--
+    }
     if (restart && !this.state.hidden) await this.startCast()
   }
 
@@ -550,11 +564,12 @@ export class ReaderSession {
   }
 
   private scheduleCapture(): void {
-    if (this.frameTimer || this.capturing || !this.dirty) return
+    if (this.viewportChanges || this.frameTimer || this.capturing || !this.dirty) return
     const wait = Math.max(0, this.lastSent + 1000 / this.maxFps - Date.now())
     this.frameTimer = setTimeout(() => {
       this.frameTimer = undefined
-      void this.capture()
+      if (this.viewportChanges) return
+      this.activeCapture = this.capture().finally(() => { this.activeCapture = undefined })
     }, wait)
   }
 
