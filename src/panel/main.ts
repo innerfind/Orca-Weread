@@ -44,6 +44,7 @@ let pendingExternal = ''
 let focused = false
 let hasFrame = false
 let frameRevision = 0
+let frameWaitTimer: number | undefined
 let bossIntent: boolean | undefined
 let bossRevision = 0
 let popup: HTMLElement | null = null
@@ -111,7 +112,7 @@ function applyState(next: ReaderState): void {
   switch (next.status) {
     case 'ready':
       if (hasFrame) overlay.hidden = true
-      else showOverlay('正在载入页面', '等待微信读书返回画面…', '')
+      else waitForFrame()
       break
     case 'starting':
       showOverlay('正在连接微信读书', '首次启动浏览器可能需要几秒钟。', '')
@@ -123,6 +124,17 @@ function applyState(next: ReaderState): void {
       showOverlay('暂时无法打开微信读书', next.message || '请检查网络和浏览器路径。', '重试')
       break
   }
+}
+
+function waitForFrame(): void {
+  if (bossShown || frameWaitTimer !== undefined) return
+  showOverlay('正在载入页面', '等待微信读书返回画面…', '')
+  frameWaitTimer = window.setTimeout(() => {
+    frameWaitTimer = undefined
+    if (!hasFrame && !bossShown && state.status === 'ready') {
+      showOverlay('还没有收到画面', '可以重试连接，或在更多操作里关闭后台浏览器后重开。', '重试')
+    }
+  }, 12_000)
 }
 
 function showOverlay(title: string, message: string, button: string): void {
@@ -241,6 +253,12 @@ async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<v
 
 pagePrev.addEventListener('click', (e) => void turnPage('prev', e.detail === 0))
 pageNext.addEventListener('click', (e) => void turnPage('next', e.detail === 0))
+footer.addEventListener('keydown', e => {
+  if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  e.preventDefault()
+  if (!e.repeat) void turnPage(e.key === 'ArrowLeft' ? 'prev' : 'next', true)
+})
 
 // ───────── 画面 ─────────
 
@@ -250,6 +268,8 @@ let decoding = false
 
 function discardFrame(): void {
   frameRevision++
+  window.clearTimeout(frameWaitTimer)
+  frameWaitTimer = undefined
   hasFrame = false
   pendingFrame = null
   ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -285,6 +305,8 @@ async function drain(): Promise<void> {
       ctx.drawImage(bitmap, 0, 0)
       bitmap.close()
       hasFrame = true
+      window.clearTimeout(frameWaitTimer)
+      frameWaitTimer = undefined
       if (state.status === 'ready') overlay.hidden = true
     } catch {
       /* 丢掉坏帧，等下一帧 */
@@ -475,7 +497,7 @@ function setBossLocal(hidden: boolean): void {
     bossLayer.hidden = false
     bossLayer.focus()
   } else {
-    if (!hasFrame && state.status === 'ready') showOverlay('正在恢复阅读', '等待微信读书返回画面…', '')
+    if (!hasFrame && state.status === 'ready') waitForFrame()
     bossLayer.hidden = true
     bossText.textContent = ''
     if (state.status === 'ready') ime.focus()

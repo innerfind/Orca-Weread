@@ -157,7 +157,8 @@ input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #more button { justify-content: flex-start; width: 100%; border: 0; min-height: 35px; gap: 10px; }
 .shortcuts { display: grid; gap: 7px; padding: 10px 10px 4px; margin-top: 5px; border-top: 1px solid var(--line); color: var(--muted); }
 kbd { padding: 1px 5px; background: var(--hover); border: 1px solid var(--line); border-radius: 4px; font: 11px/1.4 system-ui, sans-serif; }
-#exit-focus { z-index: 2; position: absolute; right: 8px; top: 8px; padding: 4px 8px; opacity: .65; box-shadow: 0 2px 8px #0002; }
+#exit-focus { z-index: 2; position: absolute; right: 6px; top: 6px; padding: 5px; min-height: 28px; opacity: .65; box-shadow: 0 2px 8px #0002; }
+#exit-focus:not(:hover, :focus-visible) span { display: none; }
 #exit-focus:hover, #exit-focus:focus-visible { opacity: 1; }
 
 #notice {
@@ -283,8 +284,8 @@ kbd { padding: 1px 5px; background: var(--hover); border: 1px solid var(--line);
   .icon-button, .nav-button, .boss-button { width: 26px; padding: 0; }
   #reader-footer { gap: 5px; padding-inline: 8px; }
   .page-button { padding-inline: 8px; }
-  #reading-hint { display: none; }
-  .compact #reading-hint { display: block; }
+  #reading-status:not([data-feedback="error"]) #reading-hint { display: none; }
+  .compact #reading-status:not([data-feedback]) #reading-hint { display: block; }
   .compact #escape-hint { display: none; }
 }
 @media (max-width: 275px) {
