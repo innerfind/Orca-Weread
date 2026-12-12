@@ -14,6 +14,9 @@ const overlay = $('overlay')
 const overlayTitle = $('overlay-title')
 const overlayMsg = $('overlay-msg')
 const overlayBtn = $<HTMLButtonElement>('overlay-btn')
+const overlayHome = $<HTMLButtonElement>('overlay-home')
+const footer = $('reader-footer')
+const exitFocus = $('exit-focus')
 const notice = $('notice')
 const noticeText = $('notice-text')
 const bossLayer = $('boss')
@@ -38,6 +41,49 @@ let bossShown = false
 let stopBossFeed: () => void = () => {}
 let bossStyle: BossStyle = 'code'
 let pendingExternal = ''
+let focused = false
+let hasFrame = false
+let frameRevision = 0
+let bossIntent: boolean | undefined
+let bossRevision = 0
+let popup: HTMLElement | null = null
+
+function closePopup(): void {
+  if (!popup) return
+  const button = bar.querySelector<HTMLButtonElement>(`[aria-controls="${popup.id}"]`)!
+  popup.hidden = true
+  popup = null
+  button.setAttribute('aria-expanded', 'false')
+}
+
+function togglePopup(button: HTMLButtonElement): void {
+  const target = $(button.getAttribute('aria-controls')!)
+  const show = target !== popup
+  closePopup()
+  if (!show) return
+  popup = target
+  popup.hidden = false
+  button.setAttribute('aria-expanded', 'true')
+  popup.querySelector<HTMLElement>('button:not(:disabled), input')?.focus()
+}
+
+document.addEventListener('pointerdown', e => {
+  const target = e.target as Element
+  if (!target.closest('.popover, [aria-controls]')) closePopup()
+})
+document.addEventListener('focusin', e => {
+  if (popup && !(e.target as Element).closest('.popover, [aria-controls]')) closePopup()
+})
+
+function setFocusMode(active: boolean): void {
+  closePopup()
+  focused = active
+  bar.hidden = active
+  exitFocus.hidden = !active
+  footer.hidden = active || state.status !== 'ready'
+  if (!bossShown && state.status === 'ready') ime.focus()
+}
+exitFocus.addEventListener('click', () => setFocusMode(false))
 
 function call(name: string, input?: unknown, timeoutMs = 30_000): Promise<any> {
   return (orca.plugin as any).request(name, input, { timeoutMs })
@@ -48,31 +94,41 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 // ───────── 状态与覆盖层 ─────────
 
 function applyState(next: ReaderState): void {
+  if (bossIntent !== undefined) next = { ...next, hidden: bossIntent }
   if (next.url !== state.url || next.status !== state.status) {
     uiRevision++
     clearFeedback()
   }
   state = next
+  if (next.status !== 'ready') {
+    if (focused) setFocusMode(false)
+    discardFrame()
+    discardInput()
+    notice.hidden = true
+  }
   renderControls()
   if (next.hidden !== bossShown) setBossLocal(next.hidden)
   switch (next.status) {
     case 'ready':
-      overlay.hidden = true
+      if (hasFrame) overlay.hidden = true
+      else showOverlay('正在载入页面', '等待微信读书返回画面…', '')
       break
     case 'starting':
-      showOverlay('正在启动后台浏览器…', '第一次启动稍慢，请稍等。', '')
+      showOverlay('正在连接微信读书', '首次启动浏览器可能需要几秒钟。', '')
       break
     case 'stopped':
-      showOverlay('后台浏览器已关闭', next.message ?? '', '重新打开')
+      showOverlay('阅读已暂停', next.message || '后台浏览器已关闭。', '重新打开')
       break
     case 'error':
-      showOverlay('出错了', next.message ?? '未知错误', '重试')
+      showOverlay('暂时无法打开微信读书', next.message || '请检查网络和浏览器路径。', '重试')
       break
   }
 }
 
 function showOverlay(title: string, message: string, button: string): void {
   overlay.hidden = false
+  overlay.dataset.mode = button ? state.status : 'loading'
+  overlayHome.hidden = !button || !state.url || pageSection() === 'home'
   overlayTitle.textContent = title
   overlayMsg.textContent = message
   overlayBtn.hidden = !button
@@ -101,17 +157,22 @@ function clearFeedback(): void {
 function renderControls(): void {
   const ready = state.status === 'ready' && !bossShown
   const section = pageSection()
+  footer.hidden = focused || state.status !== 'ready'
+  footer.classList.toggle('compact', section !== 'reader')
+  footer.setAttribute('aria-label', section === 'reader' ? '翻页控制' : '浏览状态')
   pagePrev.disabled = pageNext.disabled = !ready || section !== 'reader' || pageTurning
   for (const button of toolbarButtons) {
     const action = button.dataset.act
-    const enabled = action === 'boss' || (action === 'external' ? Boolean(state.url) : ready)
+    const enabled = action === 'boss' || action === 'display' || action === 'more' ||
+      (action === 'external' ? Boolean(state.url) : action === 'stop' ? ready || state.status === 'error' : ready)
     button.disabled = !enabled || busyButtons.has(button)
     if ((action === 'home' || action === 'shelf') && action === section) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   }
   if (readingStatus.dataset.feedback) return
-  readingLabel.textContent = state.status === 'starting' ? '正在连接' : state.status !== 'ready' ? '尚未开始' : section === 'reader' ? '阅读中' : section === 'shelf' ? '我的书架' : '稍读片刻'
-  readingHint.textContent = ready && section === 'reader' ? '← / → 翻页 · Esc 伪装' : '打开一本书，开始阅读'
+  readingLabel.textContent = state.status !== 'ready' ? '尚未开始' : section === 'reader' ? state.title || '阅读中'
+    : section === 'shelf' ? '我的书架' : section === 'home' ? '首页' : '微信读书'
+  readingHint.textContent = section === 'reader' ? '← → 翻页 · Esc 伪装' : section === 'home' ? '首次使用请点击网页「登录」' : '选择一本书开始阅读'
   readingLabel.title = readingLabel.textContent
   readingHint.title = readingHint.textContent
 }
@@ -152,6 +213,7 @@ async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<v
   try {
     // 先发完已有的鼠标/键盘事件，再发一组完整按键；不读取或操作远端网页 DOM。
     await flush()
+    if (revision !== uiRevision || bossShown) return
     await Promise.all([
       call('reader.input', { events: [
         { t: 'key', down: true, key, code: key, vk: direction === 'prev' ? 37 : 39, mods: 0 },
@@ -160,7 +222,7 @@ async function turnPage(direction: 'prev' | 'next', keyboard = false): Promise<v
       new Promise((resolve) => setTimeout(resolve, 180))
     ])
     // 接口回包只能说明输入已发送，不能证明网页已翻页（可能有登录/购买弹窗）。
-    if (uiRevision === revision && !bossShown) feedback('sent', '已发送翻页操作', '如未翻页，请检查网页提示')
+    if (uiRevision === revision && !bossShown) feedback('sent', '已发送翻页操作', direction === 'prev' ? '上一页 · ←' : '下一页 · →')
   } catch (error) {
     if (uiRevision === revision && !bossShown) feedback('error', '翻页操作未发送', errorText(error))
   } finally {
@@ -186,6 +248,13 @@ type Frame = { seq: number; data: string; w: number; h: number }
 let pendingFrame: Frame | null = null
 let decoding = false
 
+function discardFrame(): void {
+  frameRevision++
+  hasFrame = false
+  pendingFrame = null
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+}
+
 function decode(base64: string): Promise<ImageBitmap> {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
@@ -199,8 +268,10 @@ async function drain(): Promise<void> {
     const frame = pendingFrame
     pendingFrame = null
     if (bossShown) continue
+    const revision = frameRevision
     try {
       const bitmap = await decode(frame.data)
+      if (revision !== frameRevision || bossShown) { bitmap.close(); continue }
       if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
         canvas.width = bitmap.width
         canvas.height = bitmap.height
@@ -213,6 +284,8 @@ async function drain(): Promise<void> {
       canvas.style.height = `${snapped ? bitmap.height / dpr : frame.h}px`
       ctx.drawImage(bitmap, 0, 0)
       bitmap.close()
+      hasFrame = true
+      if (state.status === 'ready') overlay.hidden = true
     } catch {
       /* 丢掉坏帧，等下一帧 */
     }
@@ -221,6 +294,7 @@ async function drain(): Promise<void> {
 }
 
 orca.plugin.on('reader.frame', (frame: Frame) => {
+  if (bossShown || state.status !== 'ready') return
   pendingFrame = frame
   if (!decoding) void drain()
 })
@@ -239,6 +313,14 @@ const queue: Input[] = []
 let flushTimer: number | undefined
 let lastMove = 0
 
+function discardInput(): void {
+  queue.length = 0
+  window.clearTimeout(flushTimer)
+  flushTimer = undefined
+  ime.value = ''
+  clickFeedback.classList.remove('pulse')
+}
+
 function push(event: Input): void {
   if (bossShown || state.status !== 'ready') return
   const last = queue[queue.length - 1]
@@ -256,6 +338,7 @@ function push(event: Input): void {
 }
 
 async function flush(): Promise<void> {
+  window.clearTimeout(flushTimer)
   flushTimer = undefined
   if (!queue.length) return
   // JSON 往返一次，去掉 undefined 字段（Orca 只收纯 JSON）。
@@ -344,6 +427,8 @@ function keyText(key: string): string | undefined {
 
 ime.addEventListener('keydown', (e) => {
   if (e.isComposing || e.key === 'Process') return
+  // 留出 Shift+Tab 回到本地工具栏，避免键盘用户被困在远端网页中。
+  if (e.key === 'Tab' && e.shiftKey) return
   const vk = VK[e.key]
   if (vk === undefined || e.ctrlKey || e.metaKey) return
   e.preventDefault()
@@ -352,6 +437,7 @@ ime.addEventListener('keydown', (e) => {
 
 ime.addEventListener('keyup', (e) => {
   if (e.isComposing || e.key === 'Process') return
+  if (e.key === 'Tab' && e.shiftKey) return
   const vk = VK[e.key]
   if (vk === undefined || e.ctrlKey || e.metaKey) return
   e.preventDefault()
@@ -377,27 +463,42 @@ function setBossLocal(hidden: boolean): void {
   clearFeedback()
   bossShown = hidden
   // 原生 inert 避免 Tab 焦点穿过伪装页，落到后面的阅读按钮。
-  for (const element of [bar, stage, notice, $('reader-footer')]) element.inert = hidden
+  closePopup()
+  for (const element of [bar, stage, notice, footer, exitFocus]) element.inert = hidden
   renderControls()
   stopBossFeed()
   stopBossFeed = () => {}
   if (hidden) {
+    discardInput()
+    discardFrame()
     stopBossFeed = startBoss(bossText, bossStyle)
     bossLayer.hidden = false
     bossLayer.focus()
   } else {
+    if (!hasFrame && state.status === 'ready') showOverlay('正在恢复阅读', '等待微信读书返回画面…', '')
     bossLayer.hidden = true
     bossText.textContent = ''
-    ime.focus()
+    if (state.status === 'ready') ime.focus()
+    else overlayBtn.focus()
   }
 }
 
 function setBoss(hidden: boolean): void {
+  const revision = ++bossRevision
+  bossIntent = hidden
   setBossLocal(hidden)
   state = { ...state, hidden }
   call('boss.set', { hidden }, 10_000)
-    .then(applyState)
-    .catch(() => {})
+    .then(next => {
+      if (revision !== bossRevision) return
+      bossIntent = undefined
+      applyState(next)
+    })
+    .catch(() => {
+      if (revision !== bossRevision) return
+      bossIntent = undefined
+      if (!hidden) showNotice('无法恢复画面，请刷新或重新打开阅读面板。')
+    })
 }
 
 document.addEventListener('keydown', (e) => {
@@ -405,7 +506,10 @@ document.addEventListener('keydown', (e) => {
   const combo = e.ctrlKey && e.altKey && e.key.toLowerCase() === 'h'
   if (e.key === 'Escape' || combo) {
     e.preventDefault()
-    setBoss(!bossShown)
+    if (!e.repeat) setBoss(!bossShown)
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyF' && !bossShown && state.status === 'ready') {
+    e.preventDefault()
+    if (!e.repeat) setFocusMode(!focused)
   }
 })
 
@@ -415,6 +519,9 @@ bar.addEventListener('click', (e) => {
   const button = (e.target as Element).closest<HTMLButtonElement>('button[data-act]')
   if (!button || button.disabled) return
   const action = button.dataset.act
+  if (action === 'display' || action === 'more') { togglePopup(button); return }
+  closePopup()
+  if (action === 'focus') { setFocusMode(true); return }
   if (action === 'boss') { setBoss(true); return }
   void toolbarAction(button, async () => {
     switch (action) {
@@ -448,6 +555,7 @@ async function toolbarAction(button: HTMLButtonElement, action: () => Promise<vo
 }
 
 overlayBtn.addEventListener('click', () => void open())
+overlayHome.addEventListener('click', () => void open('https://weread.qq.com/'))
 
 $('notice-open').addEventListener('click', () => {
   if (pendingExternal) (orca as any).shell?.openExternal(pendingExternal).catch(() => {})
@@ -467,7 +575,7 @@ function measure() {
 async function open(url?: string): Promise<void> {
   view = measure()
   if (view.w < 50 || view.h < 50) return
-  showOverlay('正在启动后台浏览器…', '第一次启动稍慢，请稍等。', '')
+  showOverlay('正在连接微信读书', '首次启动浏览器可能需要几秒钟。', '')
   try {
     // 参数必须是纯 JSON：没有 url 时不能带 undefined 字段。
     applyState(await call('reader.open', url ? { ...view, url } : { ...view }, 100_000))
@@ -494,18 +602,61 @@ new ResizeObserver(() => {
 
 // ───────── 设置 ─────────
 
-async function loadSettings(): Promise<void> {
+const brightness = $<HTMLInputElement>('brightness')
+const grayscale = $<HTMLInputElement>('grayscale')
+const themes = [...document.querySelectorAll<HTMLButtonElement>('[data-theme]')]
+
+function previewFilters(): void {
+  $('brightness-value').textContent = `${brightness.value}%`
+  canvas.style.filter = `brightness(${brightness.valueAsNumber / 100}) grayscale(${grayscale.checked ? 1 : 0})`
+}
+
+function selectTheme(theme: string): void {
+  for (const button of themes) button.setAttribute('aria-pressed', String(button.dataset.theme === theme))
+}
+
+async function loadSettings(key?: string): Promise<void> {
   const all = (await orca.settings.get()) as Record<string, unknown>
   const style = all.bossStyle
   bossStyle = style === 'log' || style === 'blank' ? style : 'code'
-  const brightness = typeof all.brightness === 'number' ? all.brightness : 100
-  const gray = all.grayscale === true
-  canvas.style.filter = `brightness(${Math.min(100, Math.max(20, brightness)) / 100}) grayscale(${gray ? 1 : 0})`
+  if (!key || key === 'brightness') brightness.valueAsNumber = typeof all.brightness === 'number' ? all.brightness : 100
+  if (!key || key === 'grayscale') grayscale.checked = all.grayscale === true
+  if (!key || key === 'pageTheme') selectTheme(all.pageTheme === 'light' ? 'light' : 'dark')
+  previewFilters()
 }
+
+async function saveSetting(key: string, value: string | number | boolean): Promise<void> {
+  try {
+    await orca.settings.set(key, value)
+  } catch {
+    await loadSettings(key).catch(() => {})
+    showNotice('外观设置保存失败，请在 Orca 插件设置中重试。')
+  }
+}
+
+brightness.addEventListener('input', previewFilters)
+brightness.addEventListener('change', () => void saveSetting('brightness', brightness.valueAsNumber))
+grayscale.addEventListener('change', () => {
+  previewFilters()
+  void saveSetting('grayscale', grayscale.checked)
+})
+for (const button of themes) button.addEventListener('click', () => {
+  selectTheme(button.dataset.theme!)
+  void saveSetting('pageTheme', button.dataset.theme!)
+})
+$('reset-display').addEventListener('click', () => {
+  brightness.valueAsNumber = 100
+  grayscale.checked = false
+  selectTheme('dark')
+  previewFilters()
+  void saveSetting('brightness', 100)
+  void saveSetting('grayscale', false)
+  void saveSetting('pageTheme', 'dark')
+})
 
 renderControls()
 void loadSettings().catch(() => {})
-orca.settings.onDidChange(() => void loadSettings().catch(() => {}))
+orca.settings.onDidChange(({ key }) => void loadSettings(key).catch(() => {}))
 void call('reader.status')
   .then((current: ReaderState) => {
     if (current.status !== 'stopped' || current.message) applyState(current)

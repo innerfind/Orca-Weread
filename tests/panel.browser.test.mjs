@@ -26,6 +26,7 @@ const listeners = new Map();
 const fixture = window.fixture = {
   state: {status:'ready',url:'https://weread.qq.com/web/reader/ui-test',title:'测试阅读',hidden:false},
   calls: [], errors: [], failInput: false, holdInput: false, resolveInput: null,
+  settings: {brightness:100,grayscale:false,bossStyle:'code',pageTheme:'dark'},
   emit(name, data) { for (const fn of listeners.get(name) ?? []) fn(data); },
   change(patch) { Object.assign(this.state, patch); this.emit('reader.state', {...this.state}); }
 };
@@ -50,7 +51,15 @@ window.orca = {
       return {...fixture.state};
     }
   },
-  settings: { async get() { return {brightness:100,grayscale:false,bossStyle:'code'}; }, onDidChange(){return {dispose(){}}} },
+  settings: {
+    async get() { return {...fixture.settings}; },
+    async set(key, value) {
+      if (fixture.failSettings) throw new Error('settings unavailable');
+      fixture.settings[key] = value;
+      fixture.emit('settings', {key});
+    },
+    onDidChange(fn){return orca.plugin.on('settings',fn);}
+  },
   shell: {async openExternal(url){ fixture.calls.push({name:'external',input:{url}}); return {opened:true}; }}
 };
 `
@@ -143,7 +152,7 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
     await waitFor(() => evaluate(`Boolean(window.fixture && fixture.calls.some(x=>x.name==='reader.open') && !document.querySelector('#page-next').disabled)`), 'panel ready')
 
     await t.test('toolbar/footer fit widths 240–720; active navigation and disabled states', async () => {
-      for (const width of [240,280,320,389,520,720]) {
+      for (const width of [240,280,320,321,341,389,410,411,440,520,720]) {
         await send('Emulation.setDeviceMetricsOverride', {width,height:800,deviceScaleFactor:1.5,mobile:false})
         await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
         const layout = await evaluate(`(() => {
@@ -153,11 +162,56 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
         assert.equal(layout.buttons, true, `controls clipped at ${width}px`)
         assert.equal(layout.overflow, false, `overflow at ${width}px`)
         assert.ok(layout.stage > 500)
+        for (const id of ['display', 'more']) {
+          await click(`[data-act="${id}"]`)
+          assert.equal(await evaluate(`(() => {
+            const el = document.getElementById('${id}');
+            const r=el.getBoundingClientRect();
+            return !el.hidden && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth
+          })()`), true, `${id} clipped at ${width}px`)
+          await click(`[data-act="${id}"]`)
+        }
       }
       await evaluate(`fixture.change({url:'https://weread.qq.com/web/shelf'})`)
       assert.equal(await evaluate(`document.querySelector('#page-next').disabled`), true)
+      assert.equal(await evaluate(`document.querySelector('#page-next').offsetWidth`), 0)
       assert.equal(await evaluate(`document.querySelector('[data-act="shelf"]').getAttribute('aria-current')`), 'page')
       await evaluate(`fixture.change({url:'https://weread.qq.com/web/reader/ui-test'})`)
+    })
+
+    await t.test('display preview, persistence, theme sync, reset and write failure', async () => {
+      await click('[data-act="display"]')
+      await evaluate(`brightness.value=60;brightness.dispatchEvent(new Event('input'))`)
+      assert.equal(await evaluate('fixture.settings.brightness'), 100)
+      assert.match(await evaluate(`document.getElementById('screen').style.filter`), /brightness\(0.6\)/)
+      await evaluate(`brightness.dispatchEvent(new Event('change'))`)
+      await click('#grayscale')
+      await click('[data-theme="light"]')
+      assert.deepEqual(await evaluate('fixture.settings'), {brightness:60,grayscale:true,bossStyle:'code',pageTheme:'light'})
+      await evaluate("document.documentElement.classList.add('light')")
+      assert.equal(await evaluate("getComputedStyle(document.documentElement).colorScheme"), 'light')
+      await evaluate("document.documentElement.classList.remove('light')")
+      await click('#reset-display')
+      assert.deepEqual(await evaluate('fixture.settings'), {brightness:100,grayscale:false,bossStyle:'code',pageTheme:'dark'})
+      await evaluate('fixture.failSettings=true')
+      await click('#grayscale')
+      await waitFor(()=>evaluate('!notice.hidden && !grayscale.checked'), 'failed write rolled back')
+      await evaluate('fixture.failSettings=false')
+      await click('[data-act="display"]')
+      await click('#notice-dismiss')
+    })
+
+    await t.test('focus mode uses full height, survives concealment and exits with Alt+F', async () => {
+      await click('[data-act="focus"]')
+      assert.equal(await evaluate('stage.clientHeight===innerHeight && bar.hidden'), true)
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`)
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',repeat:true}))`)
+      assert.equal(await evaluate(`!boss.hidden && document.querySelector('#exit-focus').inert`), true)
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`)
+      assert.equal(await evaluate('bar.hidden && boss.hidden'), true)
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'f',code:'KeyF',modifiers:1,windowsVirtualKeyCode:70})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'f',code:'KeyF',modifiers:1,windowsVirtualKeyCode:70})
+      assert.equal(await evaluate('!bar.hidden && stage.clientHeight<innerHeight'), true)
     })
 
     await t.test('press feedback is immediate; pending disables both buttons; one key pair', async () => {
@@ -228,6 +282,31 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
       await waitFor(()=>evaluate(`document.querySelector('#page-next').getAttribute('aria-busy')==='false'`), 'settled after close')
       assert.equal(await evaluate(`document.querySelector('#reading-label').textContent`), '尚未开始')
       assert.equal(await evaluate(`document.querySelector('#page-next').disabled`), true)
+      assert.deepEqual(await evaluate('fixture.errors'), [])
+    })
+
+    await t.test('recovery controls and no stale pixels on shutdown, including a pending decode', async () => {
+      assert.equal(await evaluate(`document.querySelector('#screen').getContext('2d').getImageData(1,1,1,1).data[3]`), 0)
+      await evaluate(`fixture.change({status:'error', message:'模拟断线'})`)
+      assert.equal(await evaluate(`document.querySelector('#overlay-btn').textContent`), '重试')
+      await click('#overlay-home')
+      assert.equal(await evaluate(`fixture.calls.filter(c=>c.name==='reader.open').at(-1).input.url`), 'https://weread.qq.com/')
+      await evaluate(`(async () => {
+        fixture.change({status:'ready'});
+        const real = window.createImageBitmap;
+        window.createImageBitmap = async blob => {
+          const bitmap = await real(blob);
+          await new Promise(resolve=>fixture.releaseBitmap=resolve);
+          return bitmap;
+        };
+        const c = document.createElement('canvas');
+        fixture.emit('reader.frame',{seq:10,data:c.toDataURL('image/jpeg').split(',')[1],w:300,h:150});
+        window.createImageBitmap = real;
+      })()`)
+      await waitFor(()=>evaluate('Boolean(fixture.releaseBitmap)'), 'hold decoded frame')
+      await evaluate(`fixture.change({hidden:true});fixture.change({hidden:false});fixture.releaseBitmap()`)
+      assert.equal(await evaluate(`document.querySelector('#screen').getContext('2d').getImageData(1,1,1,1).data[3]`), 0)
+      await evaluate(`fixture.change({status:'stopped',message:'已关闭'})`)
       assert.deepEqual(await evaluate('fixture.errors'), [])
     })
 

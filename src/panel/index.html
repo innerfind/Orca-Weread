@@ -17,6 +17,12 @@
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></symbol>
       <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18" /></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.5"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+      <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+      <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M6 9l2 .4m8 0 2-.4"/></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v9m5-6a9 9 0 1 1-10 0"/></symbol>
     </svg>
 
     <div id="app">
@@ -30,30 +36,49 @@
           </button>
         </div>
         <span class="tool-divider" aria-hidden="true"></span>
-        <div class="tool-group" role="group" aria-label="微信读书导航">
+        <div class="tool-group destinations" role="group" aria-label="微信读书导航">
           <button class="tool nav-button" data-act="home" title="首页 · 扫码登录" aria-label="微信读书首页">
             <svg class="icon" aria-hidden="true"><use href="#i-home" /></svg><span class="nav-label">首页</span>
           </button>
           <button class="tool nav-button" data-act="shelf" title="我的书架" aria-label="我的书架">
             <svg class="icon" aria-hidden="true"><use href="#i-books" /></svg><span class="nav-label">书架</span>
           </button>
-          <button class="tool icon-button" data-act="reload" title="刷新页面" aria-label="刷新页面">
-            <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>
-          </button>
         </div>
         <span class="grow"></span>
         <div class="tool-group" role="group" aria-label="阅读操作">
-          <button class="tool icon-button" data-act="external" title="在系统浏览器打开" aria-label="在系统浏览器打开">
-            <svg class="icon" aria-hidden="true"><use href="#i-external" /></svg>
+          <button class="tool icon-button" data-act="focus" title="专注阅读 · Alt+F" aria-label="专注阅读" aria-keyshortcuts="Alt+F">
+            <svg class="icon" aria-hidden="true"><use href="#i-focus" /></svg>
+          </button>
+          <button class="tool icon-button" data-act="display" aria-controls="display" aria-expanded="false" title="阅读外观" aria-label="阅读外观">
+            <svg class="icon" aria-hidden="true"><use href="#i-sun" /></svg>
           </button>
           <button class="tool boss-button" data-act="boss" title="切换伪装页 · Esc / Ctrl+Alt+H" aria-label="切换伪装页">
             <svg class="icon" aria-hidden="true"><use href="#i-code" /></svg><span class="boss-label">伪装</span>
           </button>
-          <button class="tool icon-button stop-button" data-act="stop" title="关闭后台浏览器 · 保留登录状态" aria-label="关闭后台浏览器">
-            <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+          <button class="tool icon-button" data-act="more" aria-controls="more" aria-expanded="false" title="更多操作" aria-label="更多操作">
+            <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
           </button>
         </div>
+        <section id="display" class="popover" aria-label="阅读外观" hidden>
+          <div class="popover-heading">阅读外观<button id="reset-display">重置</button></div>
+          <div class="theme-choices" role="group" aria-label="网页主题">
+            <button data-theme="dark" aria-pressed="true">深色</button>
+            <button data-theme="light" aria-pressed="false">网页原色</button>
+          </div>
+          <label for="brightness">画面亮度<output id="brightness-value" for="brightness">100%</output></label>
+          <input id="brightness" type="range" min="20" max="100" value="100" />
+          <label class="gray-label">灰度显示<input id="grayscale" type="checkbox" role="switch" /></label>
+        </section>
+        <section id="more" class="popover" aria-label="更多操作" hidden>
+          <button data-act="reload"><svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>刷新页面</button>
+          <button data-act="external"><svg class="icon" aria-hidden="true"><use href="#i-external" /></svg>在系统浏览器打开</button>
+          <button data-act="stop" class="stop-button"><svg class="icon" aria-hidden="true"><use href="#i-power" /></svg>关闭后台浏览器</button>
+          <div class="shortcuts"><span>专注阅读 <kbd>Alt + F</kbd></span><span>切换伪装 <kbd>Esc</kbd></span></div>
+        </section>
       </nav>
+      <button id="exit-focus" title="退出专注 · Alt+F" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-exit" /></svg>退出专注
+      </button>
 
       <div id="notice" hidden>
         <span id="notice-text" role="status"></span>
@@ -65,10 +90,15 @@
         <canvas id="screen" aria-label="微信读书网页版画面"></canvas>
         <span id="click-feedback" aria-hidden="true"></span>
         <textarea id="ime" aria-label="输入框（把文字转给阅读页）" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
-        <div id="overlay" hidden>
-          <div id="overlay-title"></div>
-          <div id="overlay-msg"></div>
-          <button id="overlay-btn">启动</button>
+        <div id="overlay" data-mode="loading">
+          <div class="book-mark"><svg class="icon" aria-hidden="true"><use href="#i-book" /></svg></div>
+          <div id="overlay-title" role="status">正在连接微信读书</div>
+          <div id="overlay-msg">首次启动可能需要几秒钟。</div>
+          <div class="loading-track" aria-hidden="true"></div>
+          <div class="recovery">
+            <button id="overlay-btn" hidden>重新打开</button>
+            <button id="overlay-home" hidden>返回首页</button>
+          </div>
         </div>
       </div>
 
@@ -83,6 +113,7 @@
         <button id="page-next" class="page-button" title="下一页 · →" disabled>
           <span>下一页</span><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg>
         </button>
+        <span id="escape-hint"><kbd>Esc</kbd> 伪装</span>
       </footer>
 
       <div id="boss" hidden tabindex="-1" aria-label="伪装页，按 Esc 恢复阅读"><pre id="boss-text"></pre></div>
