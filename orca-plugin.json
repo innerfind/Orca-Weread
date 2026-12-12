@@ -1,0 +1,107 @@
+{
+  "manifestVersion": 2,
+  "id": "weread-reader",
+  "name": "微信读书",
+  "version": "0.1.0",
+  "description": "在 Orca 侧边栏里读微信读书：后台用本机 Edge 打开官方网页版，把画面显示到面板，键鼠操作传回去。带老板键。",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.291" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker/index.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "reader",
+        "title": "微信读书",
+        "icon": "book",
+        "entry": "src/panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      { "id": "weread.boss", "title": "微信读书：老板键（隐藏/恢复）" },
+      { "id": "weread.stopBrowser", "title": "微信读书：关闭后台浏览器" }
+    ],
+    "keybindings": [{ "command": "weread.boss", "key": "ctrl+alt+h" }],
+    "statusBarItems": [
+      {
+        "id": "progress",
+        "text": "—",
+        "icon": "book",
+        "tooltip": "微信读书：当前阅读的书。点击切换老板键",
+        "command": "weread.boss"
+      }
+    ],
+    "settings": [
+      {
+        "key": "browserPath",
+        "title": "浏览器路径",
+        "description": "留空则自动查找 Edge / Chrome。",
+        "type": "string",
+        "default": "",
+        "maxLength": 1024
+      },
+      {
+        "key": "frameQuality",
+        "title": "画面质量",
+        "description": "越高越清晰，但画面传输越大；画面太大发不出去时会自动降档。",
+        "type": "integer",
+        "default": 90,
+        "minimum": 40,
+        "maximum": 95
+      },
+      {
+        "key": "maxFps",
+        "title": "最高帧率",
+        "type": "integer",
+        "default": 8,
+        "minimum": 2,
+        "maximum": 15
+      },
+      {
+        "key": "pageTheme",
+        "title": "页面主题",
+        "description": "深色：用浏览器自带的“强制深色”把白底页面（首页、书架等）变成深色，封面图保持原色。浅色：网页原样。",
+        "type": "string",
+        "default": "dark",
+        "enum": ["dark", "light"],
+        "enumLabels": ["深色（推荐）", "浅色（网页原样）"]
+      },
+      {
+        "key": "brightness",
+        "title": "画面亮度（%）",
+        "description": "调暗画面，在办公室里不那么扎眼。",
+        "type": "integer",
+        "default": 100,
+        "minimum": 20,
+        "maximum": 100
+      },
+      {
+        "key": "grayscale",
+        "title": "画面灰度",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "bossStyle",
+        "title": "老板键伪装样式",
+        "type": "string",
+        "default": "code",
+        "enum": ["code", "log", "blank"],
+        "enumLabels": ["假代码", "假日志", "空白"]
+      },
+      {
+        "key": "idleStopMinutes",
+        "title": "闲置多久关闭后台浏览器（分钟）",
+        "description": "这段时间内没有任何操作，就关掉后台浏览器省内存。登录状态会保留。",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 120
+      }
+    ]
+  },
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "settings:own" }]
+}

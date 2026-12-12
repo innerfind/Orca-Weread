@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>微信读书</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- 本地图标，不加载远程字体或图片。 -->
+    <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" /></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6" /></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9" /></symbol>
+      <symbol id="i-books" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1" /><rect x="8" y="4" width="5" height="16" rx="1" /><path d="m16 4 4-1 4 16-4 1zM4 8h3m2 8h3" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7M20 7l-2.3-2.3" /></symbol>
+      <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6m0-6L10 14M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" /></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+    </svg>
+
+    <div id="app">
+      <nav id="bar" aria-label="阅读工具栏">
+        <div class="tool-group history-group" role="group" aria-label="浏览历史">
+          <button class="tool icon-button" data-act="back" title="后退" aria-label="后退">
+            <svg class="icon" aria-hidden="true"><use href="#i-left" /></svg>
+          </button>
+          <button class="tool icon-button" data-act="forward" title="前进" aria-label="前进">
+            <svg class="icon" aria-hidden="true"><use href="#i-right" /></svg>
+          </button>
+        </div>
+        <span class="tool-divider" aria-hidden="true"></span>
+        <div class="tool-group" role="group" aria-label="微信读书导航">
+          <button class="tool nav-button" data-act="home" title="首页 · 扫码登录" aria-label="微信读书首页">
+            <svg class="icon" aria-hidden="true"><use href="#i-home" /></svg><span class="nav-label">首页</span>
+          </button>
+          <button class="tool nav-button" data-act="shelf" title="我的书架" aria-label="我的书架">
+            <svg class="icon" aria-hidden="true"><use href="#i-books" /></svg><span class="nav-label">书架</span>
+          </button>
+          <button class="tool icon-button" data-act="reload" title="刷新页面" aria-label="刷新页面">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg>
+          </button>
+        </div>
+        <span class="grow"></span>
+        <div class="tool-group" role="group" aria-label="阅读操作">
+          <button class="tool icon-button" data-act="external" title="在系统浏览器打开" aria-label="在系统浏览器打开">
+            <svg class="icon" aria-hidden="true"><use href="#i-external" /></svg>
+          </button>
+          <button class="tool boss-button" data-act="boss" title="切换伪装页 · Esc / Ctrl+Alt+H" aria-label="切换伪装页">
+            <svg class="icon" aria-hidden="true"><use href="#i-code" /></svg><span class="boss-label">伪装</span>
+          </button>
+          <button class="tool icon-button stop-button" data-act="stop" title="关闭后台浏览器 · 保留登录状态" aria-label="关闭后台浏览器">
+            <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+          </button>
+        </div>
+      </nav>
+
+      <div id="notice" hidden>
+        <span id="notice-text" role="status"></span>
+        <button id="notice-open">用系统浏览器打开</button>
+        <button id="notice-dismiss" aria-label="关闭提示">关闭</button>
+      </div>
+
+      <div id="stage">
+        <canvas id="screen" aria-label="微信读书网页版画面"></canvas>
+        <span id="click-feedback" aria-hidden="true"></span>
+        <textarea id="ime" aria-label="输入框（把文字转给阅读页）" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+        <div id="overlay" hidden>
+          <div id="overlay-title"></div>
+          <div id="overlay-msg"></div>
+          <button id="overlay-btn">启动</button>
+        </div>
+      </div>
+
+      <footer id="reader-footer" aria-label="翻页控制">
+        <button id="page-prev" class="page-button" title="上一页 · ←" disabled>
+          <svg class="icon" aria-hidden="true"><use href="#i-left" /></svg><span>上一页</span>
+        </button>
+        <div id="reading-status" role="status" aria-live="polite" aria-atomic="true">
+          <span id="reading-label">准备阅读</span>
+          <span id="reading-hint">打开一本书，稍读片刻</span>
+        </div>
+        <button id="page-next" class="page-button" title="下一页 · →" disabled>
+          <span>下一页</span><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg>
+        </button>
+      </footer>
+
+      <div id="boss" hidden tabindex="-1" aria-label="伪装页，按 Esc 恢复阅读"><pre id="boss-text"></pre></div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

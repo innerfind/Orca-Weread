@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>Orca 微信读书 · 整窗场景示意</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: dark; }
+    html, body { margin: 0; width: 1560px; height: 864px; overflow: hidden; }
+    body { color: #cdd0d7; background: #141518; font: 13px/1.5 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+    .window { height: 100%; display: grid; grid-template-rows: 40px 1fr 28px; }
+    .titlebar { display: flex; align-items: center; padding: 0 15px; gap: 12px; background: #202125; border-bottom: 1px solid #303136; }
+    .brand { display: flex; gap: 9px; align-items: center; color: #f1f2f5; font-weight: 600; font-size: 14px; letter-spacing: .3px; }
+    .mark { width: 19px; height: 19px; border: 2px solid #bac1ce; border-radius: 7px; display: grid; place-items: center; }
+    .mark::after { content: ''; width: 5px; height: 5px; background: #bac1ce; border-radius: 50%; }
+    .titlebar .project-path { position: absolute; left: 50%; transform: translateX(-50%); color: #a4a8b2; }
+    .titlebar .disclosure { margin-left: auto; color: #bec6d3; font-size: 11px; background: #2b3038; padding: 2px 10px; border: 1px solid #3d4552; border-radius: 5px; }
+    .window-controls { display: flex; align-items: center; gap: 24px; color: #9095a1; margin-left: 16px; }
+    .minimize { width: 10px; height: 1px; background: currentColor; }
+    .maximize { width: 10px; height: 10px; border: 1px solid currentColor; }
+    .window-controls .close { font-size: 20px; font-weight: 300; line-height: 1; }
+    .workspace { display: grid; grid-template-columns: 210px minmax(0,1fr) 441px; min-height: 0; }
+    .sidebar { display: flex; flex-direction: column; background: #191a1e; border-right: 1px solid #303136; padding: 17px 12px 12px; }
+    .sidebar-title { display: flex; justify-content: space-between; align-items: center; color: #9b9fac; font-size: 12px; padding: 0 8px 15px; }
+    .sidebar-title .add { font-size: 21px; color: #7b8290; line-height: 1; }
+    .project { padding: 7px 9px; color: #dddfe6; font-weight: 600; }
+    .project .folder { color: #929bad; margin-right: 7px; }
+    .workspace-item { margin: 4px 0 0 11px; padding: 9px 11px; border-radius: 7px; color: #a3a8b4; }
+    .workspace-item.selected { background: #272c35; box-shadow: inset 0 0 0 1px #37404d; color: #e3e7ef; }
+    .workspace-item .name { display: flex; align-items: center; gap: 9px; }
+    .workspace-item .meta { font-size: 11px; color: #939cab; margin: 4px 0 0 21px; }
+    .branch { color: #a2b7d1; font-size: 15px; }
+    .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #8fbba5; vertical-align: middle; margin-right: 5px; }
+    .section { color: #777f8d; font-size: 11px; padding: 25px 9px 5px; }
+    .session { color: #8f97a5; padding: 9px; }
+    .session small { display: block; color: #676f7e; font-size: 11px; margin: 3px 0 0 19px; }
+    .sidebar-bottom { margin-top: auto; padding: 10px 8px 0; border-top: 1px solid #2c2e35; color: #929aa7; }
+    .main { display: grid; grid-template-rows: 36px 460px 1fr; min-width: 0; background: #191b20; }
+    .tabs { display: flex; align-items: stretch; background: #17191d; border-bottom: 1px solid #303136; }
+    .tab { display: flex; align-items: center; gap: 9px; padding: 0 16px; color: #858e9d; border-right: 1px solid #2a2c32; }
+    .tab.active { color: #dde1e9; background: #1d2026; border-top: 2px solid #8eaccb; }
+    .tab .x { margin-left: 13px; color: #777f8c; }
+    .tabs .spacer { flex: 1; }
+    .tab-tools { display: flex; align-items: center; gap: 16px; padding: 0 14px; color: #858c99; }
+    .file-icon { color: #9cb6ce; font-size: 11px; font-weight: 700; }
+    .editor { background: #1d2026; overflow: hidden; }
+    .breadcrumb { display: flex; align-items: center; gap: 9px; height: 35px; padding: 0 23px; color: #8e96a4; font-size: 12px; }
+    .breadcrumb .current { color: #c5cbd5; }
+    .breadcrumb .tag { margin-left: auto; color: #8ea994; font-size: 11px; }
+    .code { padding: 7px 0; font: 14px/23px 'Cascadia Mono', Consolas, monospace; counter-reset: line; }
+    .line { display: flex; white-space: pre; min-height: 23px; }
+    .line::before { counter-increment: line; content: counter(line); width: 61px; flex: none; text-align: right; padding-right: 19px; color: #646e80; }
+    .line.changed { background: #24322d; border-left: 2px solid #6e9e7d; }
+    .line.changed::before { width: 59px; }
+    .k { color: #b3a5d2; }
+    .s { color: #b4c7a2; }
+    .fn { color: #9ebfdb; }
+    .ty { color: #91bfb7; }
+    .num { color: #d4b79e; }
+    .comment { color: #7d8797; }
+    .terminal { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid #363a43; background: #16181c; }
+    .terminal-head { height: 38px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 21px; color: #8e98a8; font-size: 11px; letter-spacing: .4px; }
+    .terminal-head .selected { color: #d5dbe5; height: 100%; display: flex; align-items: center; border-bottom: 1px solid #8eaccb; }
+    .working { margin-left: auto; color: #9cbda9; font-size: 11px; letter-spacing: 0; }
+    .terminal-body { padding: 12px 24px; font: 13px/25px 'Cascadia Mono', Consolas, 'Microsoft YaHei', monospace; }
+    .prompt { color: #e0e3e9; margin-bottom: 12px; }
+    .prompt .chevron { color: #a2b7d1; padding-right: 9px; }
+    .tool { color: #d2d8e1; }
+    .tool .bullet { color: #92b49e; padding-right: 9px; }
+    .tool .path { color: #a0b9d4; }
+    .detail { padding-left: 21px; color: #8e98a8; }
+    .added { color: #9aba9f; }
+    .running { margin-top: 9px; color: #afc4d9; }
+    .cursor { display: inline-block; width: 7px; height: 13px; background: #a0b9d4; vertical-align: -2px; margin-left: 7px; }
+    .reader { background: #1c1e22; border-left: 1px solid #373a42; overflow: hidden; }
+    .reader-head { height: 36px; display: flex; align-items: center; padding: 0 14px; gap: 8px; color: #d5dbe5; background: #202228; border-bottom: 1px solid #363a43; font-size: 12px; }
+    .reader-head svg { width: 15px; height: 15px; stroke: #a4b3c9; fill: none; stroke-width: 1.5; }
+    .reader-head .subtle { color: #7f8999; font-size: 11px; margin-left: auto; }
+    #overview-reader { width: 440px; height: 760px; display: block; }
+    .statusbar { display: flex; align-items: center; gap: 17px; padding: 0 13px; border-top: 1px solid #30343b; background: #202329; color: #98a2b1; font-size: 11px; }
+    .statusbar .grow { flex: 1; }
+    .statusbar .reading { color: #b1c5d8; }
+  </style>
+</head>
+<body>
+  <!-- 此文件只用于 README 场景合成。不是 Orca 窗口实拍，不访问真实工作区或 agent。 -->
+  <div class="window">
+    <header class="titlebar">
+      <div class="brand"><span class="mark"></span>Orca</div>
+      <span class="project-path">papertrail / feat/search</span>
+      <span class="disclosure">场景示意 · 虚构项目与编码输出</span>
+      <div class="window-controls"><span class="minimize"></span><span class="maximize"></span><span class="close">×</span></div>
+    </header>
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-title">工作区 <span class="add">＋</span></div>
+        <div class="project"><span class="folder">▾</span> papertrail</div>
+        <div class="workspace-item selected">
+          <div class="name"><span class="branch">⑂</span> feat/search</div>
+          <div class="meta"><span class="dot"></span>Agent 正在编码</div>
+        </div>
+        <div class="workspace-item"><div class="name"><span class="branch">⑂</span> main</div><div class="meta">默认分支</div></div>
+        <div class="workspace-item"><div class="name"><span class="branch">⑂</span> docs/quickstart</div><div class="meta">已完成</div></div>
+        <div class="section">最近任务</div>
+        <div class="session">⌁ 搜索输入防抖<small>正在修改与验证</small></div>
+        <div class="session">✓ 整理组件样式<small>已完成</small></div>
+        <div class="sidebar-bottom">⚙ &nbsp;设置</div>
+      </aside>
+      <main class="main">
+        <div class="tabs">
+          <div class="tab"><span class="dot"></span>Agent 1</div>
+          <div class="tab active"><span class="file-icon">TS</span>SearchInput.tsx<span class="x">×</span></div>
+          <div class="spacer"></div><div class="tab-tools">＋ &nbsp; ⋯</div>
+        </div>
+        <section class="editor">
+          <div class="breadcrumb">src <span>›</span> components <span>›</span><span class="current">SearchInput.tsx</span><span class="tag">演示代码</span></div>
+          <div class="code">
+            <div class="line"><span><span class="k">import</span> { useEffect, useState } <span class="k">from</span> <span class="s">'react'</span></span></div>
+            <div class="line"><span></span></div>
+            <div class="line"><span><span class="k">type</span> <span class="ty">Props</span> = { onSearch: (query: <span class="ty">string</span>) =&gt; <span class="ty">void</span> }</span></div>
+            <div class="line"><span></span></div>
+            <div class="line"><span><span class="k">export function</span> <span class="fn">SearchInput</span>({ onSearch }: <span class="ty">Props</span>) {</span></div>
+            <div class="line"><span>  <span class="k">const</span> [query, setQuery] = <span class="fn">useState</span>(<span class="s">''</span>)</span></div>
+            <div class="line"><span></span></div>
+            <div class="line changed"><span>  <span class="fn">useEffect</span>(() =&gt; {</span></div>
+            <div class="line changed"><span>    <span class="k">const</span> timer = window.<span class="fn">setTimeout</span>(() =&gt; {</span></div>
+            <div class="line changed"><span>      <span class="fn">onSearch</span>(query.<span class="fn">trim</span>())</span></div>
+            <div class="line changed"><span>    }, <span class="num">250</span>)</span></div>
+            <div class="line changed"><span>    <span class="k">return</span> () =&gt; window.<span class="fn">clearTimeout</span>(timer)</span></div>
+            <div class="line changed"><span>  }, [query, onSearch])</span></div>
+            <div class="line"><span></span></div>
+            <div class="line"><span>  <span class="k">return</span> &lt;<span class="ty">input</span> aria-label=<span class="s">"搜索"</span> value={query}</span></div>
+            <div class="line"><span>    onChange={event =&gt; <span class="fn">setQuery</span>(event.target.value)} /&gt;</span></div>
+            <div class="line"><span>}</span></div>
+          </div>
+        </section>
+        <section class="terminal">
+          <div class="terminal-head"><span class="selected">AGENT 1</span><span>TERMINAL</span><span class="working"><span class="dot"></span>正在工作</span></div>
+          <div class="terminal-body">
+            <div class="prompt"><span class="chevron">❯</span>为搜索输入框增加防抖，并补充键盘交互测试。</div>
+            <div class="tool"><span class="bullet">●</span>Edit <span class="path">src/components/SearchInput.tsx</span></div>
+            <div class="detail added">+ 输入停止 250ms 后提交搜索关键词</div>
+            <div class="detail added">+ 下一次输入前清理旧定时器</div>
+            <div class="tool"><span class="bullet">●</span>正在补充快速输入与清空输入的测试…</div>
+            <div class="detail">tests/search-input.test.tsx</div>
+            <div class="running">Working…<span class="cursor"></span></div>
+          </div>
+        </section>
+      </main>
+      <aside class="reader">
+        <div class="reader-head"><svg viewBox="0 0 24 24"><path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1zm0 0v15" /></svg>微信读书<span class="subtle">插件面板</span></div>
+        <img id="overview-reader" src="/reading.png" alt="真实插件阅读面板，使用原创示例文字" />
+      </aside>
+    </div>
+    <footer class="statusbar"><span>⑂ feat/search</span><span><span class="dot"></span>1 agent working</span><span class="grow"></span><span>TypeScript React</span><span>UTF-8</span><span class="reading">Esc · 一键切换假代码页</span></footer>
+  </div>
+</body>
+</html>

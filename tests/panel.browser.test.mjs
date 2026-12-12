@@ -1,0 +1,321 @@
+// 用真实 Chromium 运行面板；Orca 桥接用可控测试替身，不访问微信读书或个人浏览器配置。
+// node --test tests/panel.browser.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { stripTypeScriptTypes } from 'node:module'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const browser = [process.env.TEST_BROWSER,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/chromium', '/usr/bin/google-chrome'
+].find(p => p && existsSync(p))
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+const mock = `
+const listeners = new Map();
+const fixture = window.fixture = {
+  state: {status:'ready',url:'https://weread.qq.com/web/reader/ui-test',title:'测试阅读',hidden:false},
+  calls: [], errors: [], failInput: false, holdInput: false, resolveInput: null,
+  emit(name, data) { for (const fn of listeners.get(name) ?? []) fn(data); },
+  change(patch) { Object.assign(this.state, patch); this.emit('reader.state', {...this.state}); }
+};
+window.addEventListener('error', e => fixture.errors.push(e.message));
+window.addEventListener('unhandledrejection', e => fixture.errors.push(String(e.reason)));
+window.orca = {
+  plugin: {
+    on(name, fn) { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); return {dispose(){}}; },
+    async request(name, input) {
+      fixture.calls.push({name, input});
+      if (name === 'reader.input') {
+        if (fixture.failInput) throw new Error('模拟连接中断');
+        if (fixture.holdInput) await new Promise(resolve => fixture.resolveInput = resolve);
+        return null;
+      }
+      if (name === 'reader.nav') {
+        fixture.state.url = input.action === 'shelf' ? 'https://weread.qq.com/web/shelf' : 'https://weread.qq.com/';
+      }
+      if (name === 'reader.close') fixture.change({status:'stopped',message:'已关闭'});
+      if (name === 'boss.set') fixture.change({hidden:input.hidden});
+      if (name === 'reader.resize') return null;
+      return {...fixture.state};
+    }
+  },
+  settings: { async get() { return {brightness:100,grayscale:false,bossStyle:'code'}; }, onDidChange(){return {dispose(){}}} },
+  shell: {async openExternal(url){ fixture.calls.push({name:'external',input:{url}}); return {opened:true}; }}
+};
+`
+
+async function waitFor(fn, message, timeout = 10000) {
+  const start = Date.now()
+  while (Date.now() - start < timeout) {
+    if (await fn()) return
+    await delay(40)
+  }
+  throw new Error(`Timeout: ${message}`)
+}
+
+test('panel: layout, paging feedback, failure, concealment and pointer input', { skip: !browser, timeout: 90000 }, async t => {
+  const profile = await mkdtemp(path.join(tmpdir(), 'orca-weread-ui-test-'))
+  const files = new Map([
+    ['/', 'src/panel/index.html'], ['/styles.css', 'src/panel/styles.css'],
+    ['/main.ts', 'src/panel/main.ts'], ['/boss', 'src/panel/boss.ts'],
+    ['/overview', 'tests/fixtures/orca-overview.html'], ['/reading.png', 'assets/readme/reading.png']
+  ])
+  const server = createServer(async (req, res) => {
+    try {
+      const route = new URL(req.url, 'http://localhost').pathname
+      if (route === '/mock.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(mock); return }
+      const file = files.get(route)
+      if (!file) { res.writeHead(404).end(); return }
+      if (file.endsWith('.png')) {
+        res.setHeader('Content-Type', 'image/png')
+        res.end(await readFile(path.join(root, file)))
+        return
+      }
+      let body = await readFile(path.join(root, file), 'utf8')
+      const type = file.endsWith('.ts') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html'
+      if (file.endsWith('.ts')) body = stripTypeScriptTypes(body)
+      if (route === '/') body = body.replace('<script type="module"', '<script src="/mock.js"></script><script type="module"')
+      res.setHeader('Content-Type', `${type}; charset=utf-8`)
+      res.end(body)
+    } catch (error) { res.writeHead(500).end(String(error)) }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  let ws
+  let child
+  const pending = new Map()
+  let nextId = 0
+  let sessionId
+  function send(method, params = {}, session = sessionId) {
+    return new Promise((resolve, reject) => {
+      const id = ++nextId
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)) }, 10000)
+      pending.set(id, { resolve, reject, timer })
+      ws.send(JSON.stringify({ id, method, params, ...(session ? {sessionId: session} : {}) }))
+    })
+  }
+  async function evaluate(expression) {
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
+    return result.result.value
+  }
+  async function click(selector, release = true) {
+    const point = await evaluate(`(() => { const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`)
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 })
+    if (release) await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 })
+    return point
+  }
+  try {
+    child = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:'ignore', windowsHide: true })
+    child.on('error', () => {})
+    const portFile = path.join(profile, 'DevToolsActivePort')
+    await waitFor(async () => {
+      // Edge 的启动器可能先退出 0，再由接手的浏览器写入端口文件。
+      if (child.exitCode !== null && child.exitCode !== 0) throw new Error(`Browser exited: ${child.exitCode}`)
+      return existsSync(portFile)
+    }, 'browser startup', 20000)
+    const [port, endpoint] = (await readFile(portFile, 'utf8')).trim().split(/\r?\n/)
+    ws = new WebSocket(`ws://127.0.0.1:${port}${endpoint}`)
+    await new Promise((resolve, reject) => { ws.onopen=resolve; ws.onerror=reject })
+    ws.onmessage = e => {
+      const m=JSON.parse(e.data), p=pending.get(m.id)
+      if (!p) return
+      pending.delete(m.id); clearTimeout(p.timer)
+      if (m.error) p.reject(new Error(m.error.message)); else p.resolve(m.result)
+    }
+    const targets = await send('Target.getTargets')
+    const targetId = targets.targetInfos.find(x => x.type === 'page').targetId
+    sessionId = (await send('Target.attachToTarget', {targetId, flatten:true})).sessionId
+    await send('Emulation.setDeviceMetricsOverride', {width:520,height:800,deviceScaleFactor:1.5,mobile:false})
+    await send('Page.navigate', {url:`http://127.0.0.1:${server.address().port}/`})
+    await waitFor(() => evaluate(`Boolean(window.fixture && fixture.calls.some(x=>x.name==='reader.open') && !document.querySelector('#page-next').disabled)`), 'panel ready')
+
+    await t.test('toolbar/footer fit widths 240–720; active navigation and disabled states', async () => {
+      for (const width of [240,280,320,389,520,720]) {
+        await send('Emulation.setDeviceMetricsOverride', {width,height:800,deviceScaleFactor:1.5,mobile:false})
+        await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+        const layout = await evaluate(`(() => {
+          const within = s => [...document.querySelectorAll(s)].every(el=>{const r=el.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight});
+          return {buttons:within('#bar button, #reader-footer button'), overflow:document.documentElement.scrollWidth>innerWidth,stage:document.querySelector('#stage').clientHeight};
+        })()`)
+        assert.equal(layout.buttons, true, `controls clipped at ${width}px`)
+        assert.equal(layout.overflow, false, `overflow at ${width}px`)
+        assert.ok(layout.stage > 500)
+      }
+      await evaluate(`fixture.change({url:'https://weread.qq.com/web/shelf'})`)
+      assert.equal(await evaluate(`document.querySelector('#page-next').disabled`), true)
+      assert.equal(await evaluate(`document.querySelector('[data-act="shelf"]').getAttribute('aria-current')`), 'page')
+      await evaluate(`fixture.change({url:'https://weread.qq.com/web/reader/ui-test'})`)
+    })
+
+    await t.test('press feedback is immediate; pending disables both buttons; one key pair', async () => {
+      await evaluate('fixture.calls=[];fixture.holdInput=true')
+      const point = await click('#page-next', false)
+      const pressed = await evaluate(`getComputedStyle(document.querySelector('#page-next')).transform`)
+      assert.notEqual(pressed, 'none')
+      await send('Input.dispatchMouseEvent', {type:'mouseReleased', ...point, button:'left', buttons:0, clickCount:1})
+      await waitFor(() => evaluate(`Boolean(fixture.resolveInput)`), 'input request')
+      assert.equal(await evaluate(`document.querySelector('#page-next').getAttribute('aria-busy')`), 'true')
+      assert.equal(await evaluate(`document.querySelector('#page-prev').disabled`), true)
+      await click('#page-next')
+      const inputs = await evaluate(`fixture.calls.filter(x=>x.name==='reader.input')`)
+      assert.equal(inputs.length, 1)
+      assert.deepEqual(inputs[0].input.events.map(x=>[x.key,x.down]), [['ArrowRight',true],['ArrowRight',false]])
+      await evaluate('fixture.holdInput=false;fixture.resolveInput()')
+      await waitFor(() => evaluate(`!document.querySelector('#page-next').disabled`), 'input complete')
+      assert.equal(await evaluate(`document.querySelector('#reading-label').textContent`), '已发送翻页操作')
+      assert.equal(await evaluate(`document.activeElement.id`), 'ime')
+    })
+
+    await t.test('keyboard activation keeps button focus after sending', async () => {
+      await evaluate(`fixture.calls=[];document.querySelector('#page-prev').focus()`)
+      await send('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'})
+      await send('Input.dispatchKeyEvent', {type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13})
+      await waitFor(()=>evaluate(`fixture.calls.some(x=>x.name==='reader.input') && !document.querySelector('#page-prev').disabled`), 'keyboard activation')
+      assert.equal(await evaluate('document.activeElement.id'), 'page-prev')
+      assert.equal(await evaluate(`fixture.calls.filter(x=>x.name==='reader.input').length`), 1)
+    })
+
+    await t.test('input failure is visible and retry succeeds', async () => {
+      await evaluate('fixture.failInput=true')
+      await click('#page-prev')
+      await waitFor(() => evaluate(`document.querySelector('#reading-status').dataset.feedback==='error'`), 'failure feedback')
+      assert.equal(await evaluate(`document.querySelector('#reading-label').textContent`), '翻页操作未发送')
+      assert.match(await evaluate(`document.querySelector('#reading-hint').textContent`), /模拟连接中断/)
+      await evaluate('fixture.failInput=false')
+      await click('#page-prev')
+      await waitFor(() => evaluate(`document.querySelector('#reading-status').dataset.feedback==='sent'`), 'retry success')
+    })
+
+    await t.test('concealment covers controls and prevents focus leakage; Escape restores', async () => {
+      await click('[data-act="boss"]')
+      const concealed = await evaluate(`({hidden:document.querySelector('#boss').hidden,footer:document.querySelector('#reader-footer').inert,bar:document.querySelector('#bar').inert,stage:document.querySelector('#stage').inert,code:document.querySelector('#boss-text').textContent.length})`)
+      assert.deepEqual([concealed.hidden,concealed.footer,concealed.bar,concealed.stage], [false,true,true,true])
+      assert.ok(concealed.code>100)
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
+      await waitFor(()=>evaluate(`document.querySelector('#boss').hidden && !document.querySelector('#reader-footer').inert`), 'restore')
+    })
+
+    await t.test('clicking original webpage pixels shows a local pulse and forwards input', async () => {
+      await evaluate(`(() => {
+        const c=document.createElement('canvas');c.width=720;c.height=688;
+        fixture.emit('reader.frame',{seq:1,data:c.toDataURL('image/jpeg').split(',')[1],w:720,h:688});
+      })()`)
+      await waitFor(()=>evaluate(`document.querySelector('#screen').style.width==='720px'`), 'test frame painted')
+      await click('#screen')
+      assert.equal(await evaluate(`document.querySelector('#click-feedback').classList.contains('pulse')`), true)
+      await waitFor(()=>evaluate(`fixture.calls.some(x=>x.name==='reader.input' && x.input.events.some(y=>y.t==='mouse' && y.type==='up'))`), 'pointer input')
+    })
+
+    await t.test('late response cannot replace stopped-state feedback; no uncaught errors', async () => {
+      await evaluate('fixture.holdInput=true;fixture.resolveInput=null')
+      await click('#page-next')
+      await waitFor(()=>evaluate(`Boolean(fixture.resolveInput)`), 'pending request')
+      await evaluate(`fixture.change({status:'stopped',message:'已手动关闭'});fixture.resolveInput()`)
+      await waitFor(()=>evaluate(`document.querySelector('#page-next').getAttribute('aria-busy')==='false'`), 'settled after close')
+      assert.equal(await evaluate(`document.querySelector('#reading-label').textContent`), '尚未开始')
+      assert.equal(await evaluate(`document.querySelector('#page-next').disabled`), true)
+      assert.deepEqual(await evaluate('fixture.errors'), [])
+    })
+
+    // 显式启用才生成 README 配图；使用真实面板代码和原创示例文字，不访问个人书架或账号。
+    // Git Bash: README_SCREENSHOTS=1 node --test tests/panel.browser.test.mjs
+    if (process.env.README_SCREENSHOTS === '1') {
+      await t.test('generate privacy-safe README screenshots from the real panel', async () => {
+        const output = path.join(root, 'assets', 'readme')
+        await mkdir(output, { recursive: true })
+        await send('Emulation.setDeviceMetricsOverride', {width:440,height:760,deviceScaleFactor:2,mobile:false})
+        await evaluate(`fixture.holdInput=false;fixture.failInput=false;fixture.change({status:'ready',url:'https://weread.qq.com/web/reader/ui-test',hidden:false});document.fonts.ready`)
+        await waitFor(() => evaluate(`document.querySelector('#stage').clientWidth===440 && !document.querySelector('#page-next').disabled`), 'documentation layout')
+        await evaluate(`(() => {
+          const stage=document.querySelector('#stage');
+          const w=stage.clientWidth,h=stage.clientHeight;
+          const c=document.createElement('canvas');c.width=w*2;c.height=h*2;
+          const ctx=c.getContext('2d');ctx.scale(2,2);
+          ctx.fillStyle='#1c1e22';ctx.fillRect(0,0,w,h);
+          ctx.fillStyle='#9298a2';ctx.font='13px "Microsoft YaHei",sans-serif';
+          ctx.fillText('演示章节 · 等待的片刻',32,43);
+          ctx.strokeStyle='#30343a';ctx.beginPath();ctx.moveTo(32,63);ctx.lineTo(w-32,63);ctx.stroke();
+          ctx.fillStyle='#d8dbe1';ctx.font='18px "Microsoft YaHei",sans-serif';
+          let y=107;
+          for(const paragraph of [
+            '任务已经交给了 agent。它在整理代码、运行测试，而你不必一直盯着滚动的日志。侧栏里的一页书，刚好填满这段等待。',
+            '读书不一定需要完整的一个小时。留意一句话，想明白一个问题，或者只是把注意力从任务列表里轻轻移开，都是片刻的收获。',
+            '需要切换画面时，按一下 Esc，就会看到假代码页。等下一段空闲到来，再按一下，接着刚才的地方读。'
+          ]) {
+            let line='';
+            for(const ch of paragraph) {
+              if(ctx.measureText(line+ch).width>w-64 && !'，。！？；：、）》」』'.includes(ch)){ctx.fillText(line,32,y);y+=33;line='';}
+              line+=ch;
+            }
+            if(line){ctx.fillText(line,32,y);y+=33;}
+            y+=19;
+          }
+          ctx.fillStyle='#9298a2';ctx.font='11px "Microsoft YaHei",sans-serif';
+          ctx.fillText('原创示例文字 · 非真实书籍内容',32,h-24);
+          fixture.emit('reader.frame',{seq:2,data:c.toDataURL('image/jpeg',.98).split(',')[1],w,h});
+        })()`)
+        await waitFor(() => evaluate(`document.querySelector('#screen').width===880`), 'demo frame painted')
+        const save = async (name, clip) => {
+          const result=await send('Page.captureScreenshot',{format:'png',fromSurface:true,...(clip?{clip}: {})})
+          await writeFile(path.join(output,name),Buffer.from(result.data,'base64'))
+        }
+        await save('reading.png')
+        await click('[data-act="boss"]')
+        await waitFor(()=>evaluate(`!document.querySelector('#boss').hidden`),'concealed screenshot')
+        await save('code-mode.png')
+        await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
+        await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
+        await waitFor(()=>evaluate(`document.querySelector('#boss').hidden`),'reading restored')
+        await evaluate('fixture.holdInput=true;fixture.resolveInput=null')
+        await click('#page-next')
+        await waitFor(()=>evaluate(`Boolean(fixture.resolveInput) && document.querySelector('#reading-status').dataset.feedback==='sending'`),'paging screenshot')
+        const clip=await evaluate(`(() => {const r=document.querySelector('#reader-footer').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};})()`)
+        await save('page-feedback.png',clip)
+        await evaluate('fixture.holdInput=false;fixture.resolveInput()')
+        assert.deepEqual(await evaluate('fixture.errors'),[])
+        // 整窗图是明确标注的场景合成：虚构项目/agent 输出 + 上面生成的真实插件面板，
+        // 不是用户当前 Orca 的屏幕截图，也不把这个布局宣称为官方 UI 的精确复刻。
+        await send('Emulation.setDeviceMetricsOverride', {width:1560,height:864,deviceScaleFactor:2,mobile:false})
+        await send('Page.navigate', {url:`http://127.0.0.1:${server.address().port}/overview`})
+        await waitFor(()=>evaluate(`Boolean(document.querySelector('#overview-reader')?.complete && document.querySelector('#overview-reader')?.naturalWidth===880)`),'overview illustration')
+        await evaluate('document.fonts.ready')
+        await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+        assert.equal(await evaluate(`document.documentElement.scrollWidth===innerWidth && document.documentElement.scrollHeight===innerHeight`),true)
+        const bounds=await evaluate(`(() => {const r=document.querySelector('#overview-reader').getBoundingClientRect();return {right:r.right,bottom:r.bottom};})()`)
+        assert.ok(bounds.right<=1560 && bounds.bottom<=864)
+        await save('orca-overview.png')
+        console.log('README screenshots saved in assets/readme (original demo text and staged full-window illustration, no personal data).')
+      })
+    }
+  } finally {
+    if (ws?.readyState === WebSocket.OPEN) {
+      await send('Browser.close', {}, undefined).catch(()=>{})
+      ws.close()
+    }
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('test cleanup')) }
+    if (child && child.exitCode === null) {
+      await Promise.race([once(child,'exit'),delay(1500)])
+      if (child.exitCode === null) {
+        if (process.platform==='win32') await new Promise(r=>{ const killer=spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{stdio:'ignore'});killer.on('exit',r);killer.on('error',r) })
+        else child.kill('SIGKILL')
+      }
+    }
+    server.closeAllConnections()
+    await new Promise(r=>server.close(r))
+    await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200})
+  }
+})
