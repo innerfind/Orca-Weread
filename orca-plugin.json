@@ -2,10 +2,10 @@
   "manifestVersion": 2,
   "id": "weread-reader",
   "name": "微信读书",
-  "version": "0.1.0",
-  "description": "在 Orca 侧边栏里读微信读书：后台用本机 Edge 打开官方网页版，把画面显示到面板，键鼠操作传回去。带老板键。",
+  "version": "0.2.0",
+  "description": "在 Orca 侧栏阅读微信读书，支持专注阅读、亮度调节和一键隐藏。通过本机 Edge 或 Chrome 访问官方网页版。",
   "license": "MIT",
-  "engines": { "orca": ">=1.4.291" },
+  "engines": { "orca": ">=1.4.290" },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker/index.ts",
@@ -16,8 +16,7 @@
         "title": "微信读书",
         "icon": "book",
         "entry": "src/panel/index.html",
-        "ui": "html",
-        "whenHidden": "keep"
+        "ui": "html"
       }
     ],
     "commands": [
