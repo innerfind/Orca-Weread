@@ -1,14 +1,20 @@
 # <img src="assets/marketplace/icon.png" width="38" height="38" alt="" align="absmiddle" /> Orca 微信读书
 
-**Agent 在写代码，你在读一本书。** 在 Orca 右侧栏打开微信读书，扫码登录，从自己的书架继续读。按 `Alt+F` 收起工具栏，按 `Esc` 切换到伪装页。
+**Agent 在写代码，你在读一本书。** 在 Orca 右侧栏打开微信读书，扫码登录，从自己的书架继续读。
 
 **[v0.2.0](https://github.com/innerfind/Orca-Weread/releases/tag/v0.2.0)** · Orca 桌面版 ≥ 1.4.290 · Edge / Chrome · [MIT](LICENSE)
 
+![Orca 整窗示意。左侧 Agent 正在修改搜索框代码并补充测试，右侧微信读书插件打开《雨里的慢车》。](assets/readme/orca-overview.png)
+
+[查看高清整窗图](assets/readme/orca-overview.png) · [安装](#安装) · [界面截图](#界面截图) · [快捷键](#快捷键) · [常见问题](#常见问题)
+
+## 侧栏操作演示
+
+用底栏按钮翻页，点太阳图标调节亮度。按 `Alt+F` 收起工具栏，按 `Esc` 隐藏或恢复阅读。
+
 ![微信读书侧栏操作演示。依次翻页、调低亮度、进入专注模式、按 Esc 伪装并恢复阅读。](assets/readme/reader-demo.gif)
 
-[整窗示意图](assets/readme/orca-overview.png) · [专注阅读](assets/readme/focus.png) · [商城封面](assets/marketplace/cover.jpg) · [安装](#安装) · [快捷键](#快捷键) · [常见问题](#常见问题)
-
-> 动图使用真实插件面板、模拟的 Orca 通信和原创示例文字。整窗图中的项目与 Agent 输出为虚构场景。所有演示均未使用个人书架、登录二维码或真实书籍正文。
+> 图中使用真实插件面板、模拟的 Orca 通信和原创示例文字。整窗图中的项目与 Agent 输出为虚构场景。所有演示均未使用个人书架、登录二维码或真实书籍正文。
 
 这是社区开发的非官方插件，可在 [Orca 社区目录](https://orca.dev/plugins/innerfind/Orca-Weread) 查看收录状态。使用前请了解微信读书的平台规则。访问官方网页版仍可能受平台限制，本项目不保证账号安全或长期兼容性。
 
@@ -57,20 +63,18 @@ orca plugin open local.weread-reader
 | 临时隐藏 | 点代码图标切换至假代码、假日志或空白页。隐藏期间清空画布、暂停传输并收起状态栏标题。 |
 | 更多操作 | 点右上角 `…` 刷新网页、在系统浏览器中打开当前地址，或关闭后台浏览器。 |
 
-<details>
-<summary>查看外观设置、伪装页和翻页反馈截图</summary>
+### 界面截图
 
 <table>
-  <tr><th width="50%">阅读外观</th><th width="50%">伪装页</th></tr>
+  <tr><th width="33%">阅读外观</th><th width="34%">专注阅读</th><th width="33%">伪装页</th></tr>
   <tr>
     <td><img src="assets/readme/appearance.png" alt="深色和网页原色选择、亮度滑块、灰度开关和重置按钮" /></td>
+    <td><img src="assets/readme/focus.png" alt="专注模式收起上下工具栏，阅读画面亮度调至 70%" /></td>
     <td><img src="assets/readme/code-mode.png" alt="带行号和语法配色的模拟代码，遮住整个阅读面板" /></td>
   </tr>
 </table>
 
-<img src="assets/readme/page-feedback.png" width="560" alt="下一页按钮显示等待状态，底栏提示正在发送翻页操作" />
-
-</details>
+[翻页反馈](assets/readme/page-feedback.png) · [商城封面](assets/marketplace/cover.jpg)
 
 ### 快捷键
 

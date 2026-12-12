@@ -53,7 +53,11 @@ test('README 链接、静态截图、演示 GIF 和页内锚点有效', async ()
     }
   }
   const demo = 'assets/readme/reader-demo.gif'
-  assert.ok(paths.includes(demo))
+  const intro = readme.split('## 安装')[0].replace(/<details\b[\s\S]*?<\/details>/gi, '')
+  const images = [...intro.matchAll(/!\[[^\]]*\]\(([^)]+)\)|<img\b[^>]*\bsrc="([^"]+)"/gi)]
+    .map(m => m[1] || m[2])
+  const overview = images.indexOf('assets/readme/orca-overview.png')
+  assert.ok(overview >= 0 && images.indexOf(demo) > overview, 'README 应先展示整窗静态图，再展示操作动图')
   const gif = await readFile(join(root, demo))
   assert.equal(gif.subarray(0, 6).toString(), 'GIF89a')
   assert.equal(gif.at(-1), 0x3b)
