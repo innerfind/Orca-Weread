@@ -1,0 +1,16 @@
+{
+  "name": "orca-weread",
+  "private": true,
+  "scripts": {
+    "check": "orca plugin validate . && orca plugin check . && npm run typecheck && npm test",
+    "test": "orca plugin test .",
+    "typecheck": "orca plugin types . && tsc --noEmit",
+    "demo": "node -e \"process.env.README_SCREENSHOTS='1';import('./tests/panel.browser.test.mjs')\""
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "gifenc": "1.0.3",
+    "pngjs": "7.0.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -20,6 +20,7 @@ const browser = [process.env.TEST_BROWSER,
   '/usr/bin/chromium', '/usr/bin/google-chrome'
 ].find(p => p && existsSync(p))
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+if (!browser && process.env.README_SCREENSHOTS === '1') throw new Error('Set TEST_BROWSER to your Edge or Chrome executable.')
 
 const mock = `
 const listeners = new Map();
@@ -78,6 +79,7 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
   const files = new Map([
     ['/', 'src/panel/index.html'], ['/styles.css', 'src/panel/styles.css'],
     ['/main.ts', 'src/panel/main.ts'], ['/boss', 'src/panel/boss.ts'],
+    ['/demo', 'tests/fixtures/demo.html'],
     ['/overview', 'tests/fixtures/orca-overview.html'], ['/reading.png', 'assets/readme/reading.png']
   ])
   const server = createServer(async (req, res) => {
@@ -240,6 +242,10 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
       await waitFor(()=>evaluate(`fixture.calls.some(x=>x.name==='reader.input') && !document.querySelector('#page-prev').disabled`), 'keyboard activation')
       assert.equal(await evaluate('document.activeElement.id'), 'page-prev')
       assert.equal(await evaluate(`fixture.calls.filter(x=>x.name==='reader.input').length`), 1)
+      await send('Input.dispatchKeyEvent', {type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
+      await send('Input.dispatchKeyEvent', {type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39})
+      await waitFor(()=>evaluate("document.activeElement.id==='page-next'"), 'move keyboard focus to next page')
+      assert.equal(await evaluate(`fixture.calls.filter(x=>x.name==='reader.input').length`), 2)
     })
 
     await t.test('input failure is visible and retry succeeds', async () => {
@@ -311,7 +317,7 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
     })
 
     // 显式启用才生成 README 配图；使用真实面板代码和原创示例文字，不访问个人书架或账号。
-    // Git Bash: README_SCREENSHOTS=1 node --test tests/panel.browser.test.mjs
+    // npm ci && npm run demo
     if (process.env.README_SCREENSHOTS === '1') {
       await t.test('generate privacy-safe README screenshots from the real panel', async () => {
         const output = path.join(root, 'assets', 'readme')
@@ -319,53 +325,12 @@ test('panel: layout, paging feedback, failure, concealment and pointer input', {
         await send('Emulation.setDeviceMetricsOverride', {width:440,height:760,deviceScaleFactor:2,mobile:false})
         await evaluate(`fixture.holdInput=false;fixture.failInput=false;fixture.change({status:'ready',url:'https://weread.qq.com/web/reader/ui-test',hidden:false});document.fonts.ready`)
         await waitFor(() => evaluate(`document.querySelector('#stage').clientWidth===440 && !document.querySelector('#page-next').disabled`), 'documentation layout')
-        await evaluate(`(() => {
-          const stage=document.querySelector('#stage');
-          const w=stage.clientWidth,h=stage.clientHeight;
-          const c=document.createElement('canvas');c.width=w*2;c.height=h*2;
-          const ctx=c.getContext('2d');ctx.scale(2,2);
-          ctx.fillStyle='#1c1e22';ctx.fillRect(0,0,w,h);
-          ctx.fillStyle='#9298a2';ctx.font='13px "Microsoft YaHei",sans-serif';
-          ctx.fillText('演示章节 · 等待的片刻',32,43);
-          ctx.strokeStyle='#30343a';ctx.beginPath();ctx.moveTo(32,63);ctx.lineTo(w-32,63);ctx.stroke();
-          ctx.fillStyle='#d8dbe1';ctx.font='18px "Microsoft YaHei",sans-serif';
-          let y=107;
-          for(const paragraph of [
-            '任务已经交给了 agent。它在整理代码、运行测试，而你不必一直盯着滚动的日志。侧栏里的一页书，刚好填满这段等待。',
-            '读书不一定需要完整的一个小时。留意一句话，想明白一个问题，或者只是把注意力从任务列表里轻轻移开，都是片刻的收获。',
-            '需要切换画面时，按一下 Esc，就会看到假代码页。等下一段空闲到来，再按一下，接着刚才的地方读。'
-          ]) {
-            let line='';
-            for(const ch of paragraph) {
-              if(ctx.measureText(line+ch).width>w-64 && !'，。！？；：、）》」』'.includes(ch)){ctx.fillText(line,32,y);y+=33;line='';}
-              line+=ch;
-            }
-            if(line){ctx.fillText(line,32,y);y+=33;}
-            y+=19;
-          }
-          ctx.fillStyle='#9298a2';ctx.font='11px "Microsoft YaHei",sans-serif';
-          ctx.fillText('原创示例文字 · 非真实书籍内容',32,h-24);
-          fixture.emit('reader.frame',{seq:2,data:c.toDataURL('image/jpeg',.98).split(',')[1],w,h});
-        })()`)
-        await waitFor(() => evaluate(`document.querySelector('#screen').width===880`), 'demo frame painted')
         const save = async (name, clip) => {
           const result=await send('Page.captureScreenshot',{format:'png',fromSurface:true,...(clip?{clip}: {})})
           await writeFile(path.join(output,name),Buffer.from(result.data,'base64'))
         }
-        await save('reading.png')
-        await click('[data-act="boss"]')
-        await waitFor(()=>evaluate(`!document.querySelector('#boss').hidden`),'concealed screenshot')
-        await save('code-mode.png')
-        await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
-        await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27})
-        await waitFor(()=>evaluate(`document.querySelector('#boss').hidden`),'reading restored')
-        await evaluate('fixture.holdInput=true;fixture.resolveInput=null')
-        await click('#page-next')
-        await waitFor(()=>evaluate(`Boolean(fixture.resolveInput) && document.querySelector('#reading-status').dataset.feedback==='sending'`),'paging screenshot')
-        const clip=await evaluate(`(() => {const r=document.querySelector('#reader-footer').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1};})()`)
-        await save('page-feedback.png',clip)
-        await evaluate('fixture.holdInput=false;fixture.resolveInput()')
-        assert.deepEqual(await evaluate('fixture.errors'),[])
+        const {recordDemo} = await import('./fixtures/demo.mjs')
+        await recordDemo({send,evaluate,click,waitFor,output,save,base:`http://127.0.0.1:${server.address().port}`})
         // 整窗图是明确标注的场景合成：虚构项目/agent 输出 + 上面生成的真实插件面板，
         // 不是用户当前 Orca 的屏幕截图，也不把这个布局宣称为官方 UI 的精确复刻。
         await send('Emulation.setDeviceMetricsOverride', {width:1560,height:864,deviceScaleFactor:2,mobile:false})

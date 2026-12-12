@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Orca 微信读书 · 交互演示</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; width: 900px; height: 672px; overflow: hidden;
+      color: #e4efed; background: #0e181a;
+      font: 16px/1.6 "Microsoft YaHei", sans-serif;
+    }
+    main { padding: 53px 0 0 52px; }
+    header { display: flex; align-items: center; gap: 13px; font-size: 18px; color: #aef0d9; font-weight: 600; }
+    header svg { width: 30px; height: 30px; }
+    h1 { font-size: 37px; margin: 57px 0 38px; line-height: 1.44; letter-spacing: .4px; }
+    h1 span { color: #7cdabd; }
+    ol { list-style: none; margin: 0; padding: 0; }
+    li { display: flex; align-items: center; gap: 18px; color: #859b9b; height: 51px; font-size: 18px; }
+    b { font: 14px Consolas, monospace; padding: 6px; border: 1px solid #314043; border-radius: 50%; }
+    li.active { color: #f0fffc; font-weight: 600; }
+    li.active b { background: #7cdabd; border-color: #7cdabd; color: #10201e; }
+    small { font-size: 14px; color: #839997; position: absolute; bottom: 43px; }
+    img { position: absolute; right: 58px; top: 32px; width: 352px; height: 608px; border-radius: 12px; outline: 1px solid #455454; box-shadow: 0 12px 30px #0004; }
+    #pointer {
+      position: absolute; left: 490px; top: 32px; width: 24px; height: 24px; border: 2px solid #94ffda;
+      background: #74ffc955; border-radius: 50%; margin: -12px; box-shadow: 0 0 0 4px #7cdabd22;
+    }
+    #track { position: absolute; inset: auto 0 0; height: 4px; background: #7cdabd; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M6 9l2 .4m8 0 2-.4"/></svg>
+      Orca 微信读书
+    </header>
+    <h1>等代码跑完，<br><span>读上几页。</span></h1>
+    <ol>
+      <li><b>01</b>在侧栏翻页</li>
+      <li><b>02</b>调节画面亮度</li>
+      <li><b>03</b>收起工具栏，专注阅读</li>
+      <li><b>04</b>按 Esc 切换伪装</li>
+      <li><b>05</b>再按 Esc 继续读</li>
+    </ol>
+    <small>本地面板演示　/　原创示例文字</small>
+  </main>
+  <img id="panel" alt="演示面板">
+  <span id="pointer" hidden></span>
+  <div id="track"></div>
+</body>
+</html>
