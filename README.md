@@ -1,8 +1,8 @@
-# <img src="assets/marketplace/icon.png" width="38" height="38" alt="" align="absmiddle" /> Orca 微信读书
+# <img src="assets/marketplace/icon.png" width="38" height="38" alt="" align="absmiddle" /> Orca 微信读书 WeRead
 
 **Agent 在写代码，你在读一本书。** 在 Orca 右侧栏打开微信读书，扫码登录，从自己的书架继续读。
 
-**[v0.2.0](https://github.com/innerfind/Orca-Weread/releases/tag/v0.2.0)** · Orca 桌面版 ≥ 1.4.290 · Edge / Chrome · [MIT](LICENSE)
+**[v0.2.1](https://github.com/innerfind/Orca-Weread/releases/tag/v0.2.1)** · Orca 桌面版 ≥ 1.4.290 · Edge / Chrome · [MIT](LICENSE)
 
 ![Orca 整窗示意。左侧 Agent 正在修改搜索框代码并补充测试，右侧微信读书插件打开《雨里的慢车》。](assets/readme/orca-overview.png)
 
@@ -22,22 +22,24 @@
 
 准备好 **Orca 1.4.290 或更高版本**和本机 **Edge 或 Chrome**。目前在 Windows 上验证，macOS 和 Linux 的浏览器探测尚待实测。使用插件无需 npm、API Key 或手动复制 Cookie。
 
-在终端运行以下命令，从 GitHub 安装指定版本。已启用开发目录的用户请先停用开发版，避免两个实例同时使用一份浏览器配置。
+在 **Settings → Plugins** 中搜索 `WeRead`，选择发布者为 `innerfind` 的 **微信读书 WeRead**，核对来源与权限后安装。已启用开发目录的用户请先停用开发版，避免两个实例同时使用一份浏览器配置。
+
+也可以在终端运行以下命令，从 GitHub 安装指定版本。
 
 ```sh
-orca plugin install innerfind/Orca-Weread@v0.2.0
+orca plugin install innerfind/Orca-Weread@v0.2.1
 ```
 
-1. 核对发布者 `innerfind`、来源仓库和权限，确认信任后执行 Orca 返回的带 `--approve` 的命令。
-2. 在 **Settings → Plugins** 中确认插件已启用，打开右侧栏的 **微信读书** 面板。
-3. 点工具栏的 **首页**，再点网页内的 **登录**，用微信扫码。登录后点 **书架** 选书。
+使用终端安装时，核对发布者 `innerfind`、来源仓库和权限，确认信任后执行 Orca 返回的带 `--approve` 的命令。
+
+安装后，在 **Settings → Plugins** 中启用插件，打开右侧栏的 **微信读书** 面板。点工具栏的 **首页**，再点网页内的 **登录**，用微信扫码。登录后点 **书架** 选书。
 
 > **权限说明**　`trusted-worker` 会以当前系统用户的权限在本机运行代码、启动浏览器。清单另申请插件自己的存储和设置权限。开发目录会热重载，请只加载可信代码。
 
 <details>
 <summary>手动加载本地目录（适合开发和调试）</summary>
 
-下载并解压 [v0.2.0 源码](https://github.com/innerfind/Orca-Weread/archive/refs/tags/v0.2.0.zip)，在 **Settings → Plugins → Development folders** 中添加包含 `orca-plugin.json` 的根目录。也可在该目录执行
+下载并解压 [v0.2.1 源码](https://github.com/innerfind/Orca-Weread/archive/refs/tags/v0.2.1.zip)，在 **Settings → Plugins → Development folders** 中添加包含 `orca-plugin.json` 的根目录。也可在该目录执行
 
 ```sh
 orca plugin validate .

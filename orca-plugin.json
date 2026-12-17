@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "weread-reader",
-  "name": "微信读书",
-  "version": "0.2.0",
-  "description": "在 Orca 侧栏阅读微信读书，支持专注阅读、亮度调节和一键隐藏。通过本机 Edge 或 Chrome 访问官方网页版。",
+  "name": "微信读书 WeRead",
+  "version": "0.2.1",
+  "description": "在 Orca 侧栏阅读微信读书，支持专注模式、亮度调节和一键隐藏。通过本机 Edge 或 Chrome 访问官方网页版。相关词：Weixin Dushu、WeChat Reading、Wexin。",
   "license": "MIT",
   "icon": "assets/marketplace/icon.png",
   "cover": {

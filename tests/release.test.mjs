@@ -16,6 +16,15 @@ test('README 与清单版本、最低 Orca 版本、许可一致', async () => {
   assert.ok((await read('LICENSE')).startsWith(manifest.license + ' License'))
 })
 
+test('市场名称和简介保留中英文别名，侧栏标题保持简短', async () => {
+  const { name, description, contributes } = JSON.parse(await read('orca-plugin.json'))
+  assert.ok(name.includes('微信读书') && name.includes('WeRead'))
+  for (const alias of ['Weixin', 'WeChat', 'Wexin']) {
+    assert.ok(description.toLowerCase().includes(alias.toLowerCase()), alias)
+  }
+  assert.equal(contributes.panels.find(panel => panel.id === 'reader')?.title, '微信读书')
+})
+
 test('商城图标、封面和三张功能截图符合发布规格', async () => {
   const {icon, cover, screenshots} = JSON.parse(await read('orca-plugin.json'))
   const media = async (path, limitKiB) => {
